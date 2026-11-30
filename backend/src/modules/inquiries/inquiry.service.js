@@ -63,12 +63,18 @@ export const createInquiry = async ({
   message,
   priority = 'medium',
 }) => {
-  if (!mongoose.Types.ObjectId.isValid(workspaceId)) {
-    throw new AppError('Invalid workspace ID', 400);
-  }
+  // Platform/account-level inquiry: no workspace context. Used by members
+  // who haven't joined a workspace yet or have account-level problems.
+  const isPlatformInquiry = !workspaceId;
 
-  if (!['chama', 'business', 'contribution_group'].includes(workspaceType)) {
-    throw new AppError('Invalid workspace type', 400);
+  if (!isPlatformInquiry) {
+    if (!mongoose.Types.ObjectId.isValid(workspaceId)) {
+      throw new AppError('Invalid workspace ID', 400);
+    }
+
+    if (!['chama', 'business', 'contribution_group'].includes(workspaceType)) {
+      throw new AppError('Invalid workspace type', 400);
+    }
   }
 
   if (!subject?.trim()) {
@@ -79,15 +85,17 @@ export const createInquiry = async ({
     throw new AppError('Inquiry message is required', 400);
   }
 
-  const { name: workspaceName, role: senderRole } = await resolveWorkspaceDetails(
-    workspaceId,
-    workspaceType,
-    user._id
-  );
+  let workspaceName = 'Account & platform support';
+  let senderRole = 'user';
+  if (!isPlatformInquiry) {
+    const resolved = await resolveWorkspaceDetails(workspaceId, workspaceType, user._id);
+    workspaceName = resolved.name;
+    senderRole = resolved.role;
+  }
 
   const inquiry = await PlatformInquiry.create({
-    workspaceId,
-    workspaceType,
+    workspaceId: isPlatformInquiry ? null : workspaceId,
+    workspaceType: isPlatformInquiry ? null : workspaceType,
     workspaceName,
     submittedBy: user._id,
     senderName: user.name || user.phone || 'Member',
@@ -180,6 +188,34 @@ export const getInquiryById = async (inquiryId) => {
     throw new AppError('Inquiry not found', 404);
   }
 
+  return inquiry;
+};
+
+/**
+ * All inquiries submitted by this user, across workspaces and platform scope.
+ */
+export const listMyInquiries = async (userId) => {
+  return PlatformInquiry.find({ submittedBy: userId })
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .lean();
+};
+
+/**
+ * Single inquiry for its submitter (admins may view any).
+ */
+export const getInquiryForUser = async (inquiryId, user) => {
+  if (!mongoose.Types.ObjectId.isValid(inquiryId)) {
+    throw new AppError('Invalid inquiry ID', 400);
+  }
+  const isAdmin = user.systemRole === 'super_admin' || user.systemRole === 'sub_admin';
+  const inquiry = await PlatformInquiry.findById(inquiryId);
+  if (!inquiry) {
+    throw new AppError('Inquiry not found', 404);
+  }
+  if (!isAdmin && String(inquiry.submittedBy) !== String(user._id)) {
+    throw new AppError('You can only view your own inquiries', 403);
+  }
   return inquiry;
 };
 

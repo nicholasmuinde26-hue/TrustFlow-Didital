@@ -126,6 +126,44 @@ export default function AdminEntityDetailPage() {
     }
   }
 
+  async function handleWorkspaceStatus() {
+    const ws = detail?.entity;
+    const isActive = !ws?.status || ws.status === "active";
+    const nextStatus = type === "chama"
+      ? (isActive ? "inactive" : "active")
+      : (isActive ? "suspended" : "active");
+    const label = meta.label;
+
+    const ok = await confirmAction({
+      title: isActive ? `Suspend ${label}?` : `Reactivate ${label}?`,
+      message: isActive
+        ? `This immediately blocks every member and official of "${ws?.name}" from using the workspace. All data is preserved and access is restored on reactivation.`
+        : `Restore full access for "${ws?.name}"? Members will be able to use the workspace again immediately.`,
+      variant: isActive ? "danger" : "info",
+      confirmText: isActive ? "Suspend workspace" : "Reactivate",
+    });
+    if (!ok) return;
+
+    const password = window.prompt("Confirm your admin password to change workspace status (step-up, valid 5 minutes):");
+    if (!password) return;
+
+    setActionLoading("__workspace__");
+    setAlertMsg({ text: "", type: "" });
+    try {
+      await adminService.requestStepUp(password);
+      const res = await adminService.updateWorkspaceStatus(type, id, nextStatus);
+      setAlertMsg({ text: res.message || "Workspace status updated", type: "success" });
+      await load();
+    } catch (err) {
+      setAlertMsg({
+        text: err?.response?.data?.message || "Failed to update workspace status",
+        type: "error",
+      });
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   if (loading) return <Spinner />;
 
   if (!detail) {
@@ -175,6 +213,11 @@ export default function AdminEntityDetailPage() {
               <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 {meta.label}
               </span>
+              {entity.status && entity.status !== "active" && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                  {entity.status}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Created by {entity.created_by?.name || "Unknown"}
@@ -189,6 +232,18 @@ export default function AdminEntityDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleWorkspaceStatus}
+            disabled={actionLoading === "__workspace__"}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-50 ${
+              !entity.status || entity.status === "active"
+                ? "border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
+                : "border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900 dark:hover:bg-emerald-950/40"
+            }`}
+          >
+            {!entity.status || entity.status === "active" ? <PauseCircle size={13} /> : <PlayCircle size={13} />}
+            {!entity.status || entity.status === "active" ? "Suspend workspace" : "Reactivate"}
+          </button>
           {isChama && (
             <Link
               to={`/admin/support/chamas/${id}`}

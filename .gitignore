@@ -36,3 +36,6 @@ Thumbs.db
 *.zip
 backend/backend.zip
 frontend/chama-manager-frontend/frontend.zip
+# local backup snapshots
+*-backup-*/
+src.codex-backup-*/

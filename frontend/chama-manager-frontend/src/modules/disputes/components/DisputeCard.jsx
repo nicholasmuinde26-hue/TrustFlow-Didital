@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Clock, CheckCircle2, XCircle, Search } from "lucide-react";
+import { Clock, CheckCircle2, XCircle, Search, ShieldCheck } from "lucide-react";
 
 import Button from "@/shared/components/ui/Button/Button";
 import Badge from "@/shared/components/ui/Badge";
@@ -43,6 +43,11 @@ export default function DisputeCard({ dispute, canManage, onUpdateStatus, isUpda
               {dispute.title}
             </p>
             <Badge variant={badge.variant}>{badge.label}</Badge>
+            {dispute.platformReviewed && (
+              <Badge variant="info">
+                <span className="flex items-center gap-1"><ShieldCheck size={11} /> Platform review</span>
+              </Badge>
+            )}
           </div>
           <p className="mt-1 text-xs text-slate-400">
             {SUBJECT_LABEL[dispute.subjectType] || dispute.subjectType} · raised by{" "}
@@ -54,6 +59,11 @@ export default function DisputeCard({ dispute, canManage, onUpdateStatus, isUpda
           {dispute.resolutionNotes && (
             <p className="mt-2 rounded-md bg-slate-50 p-2 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               Resolution note: {dispute.resolutionNotes}
+            </p>
+          )}
+          {dispute.platformNotes && (
+            <p className="mt-2 rounded-md border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300">
+              Platform mediation note: {dispute.platformNotes}
             </p>
           )}
         </div>

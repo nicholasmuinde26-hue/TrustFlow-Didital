@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Eye,
   Loader2,
   Pencil,
   Search,
@@ -441,10 +442,20 @@ export default function ContributionWizard({ chamaId, behaviors = [], templates 
   const [error, setError] = useState("");
   const [showMgr, setShowMgr] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [sendForApproval, setSendForApproval] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState("");
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const isRotation = draft.behavior === "rotation";
   const dirty = JSON.stringify(draft) !== initialJson;
+
+  // A stale preview is worse than none - any edit invalidates it.
+  useEffect(() => {
+    setPreview(null);
+    setPreviewError("");
+  }, [draft]);
 
   useEffect(() => {
     if (!editing) writeDraft(chamaId, dirty ? draft : null);
@@ -608,6 +619,20 @@ export default function ContributionWizard({ chamaId, behaviors = [], templates 
         member_amount_overrides: overridesPayload(),
       };
       if (editing) {
+        // Sensitive rule changes can wait for a second officer's sign-off.
+        // Only rule fields go into the approval patch - cosmetic edits like
+        // the name still apply directly even in approval mode.
+        if (sendForApproval) {
+          const patch = {};
+          for (const key of ["behavior", "amount_mode", "amount", "applies_to", "member_amount_overrides", "late_penalty"]) {
+            if (shared[key] !== undefined) patch[key] = shared[key];
+          }
+          if (Object.keys(patch).length) {
+            const res = await contributionPlanApi.requestPlanChange(chamaId, plan.id, patch);
+            finished({ mode: "approval", fields: res.data?.data?.fields || Object.keys(patch) });
+            return;
+          }
+        }
         const res = await contributionPlanApi.updatePlanDetails(chamaId, plan.id, shared);
         finished({ mode: "edit", outcome: res.data?.data?.outcome });
       } else {
@@ -632,6 +657,27 @@ export default function ContributionWizard({ chamaId, behaviors = [], templates 
       setError(errText(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Dry-run the rule being edited: who will owe what across the opened
+  // periods, without writing a single obligation. Edit mode only - a plan
+  // must exist before the calendar can be previewed against it.
+  const runPreview = async () => {
+    setPreviewBusy(true);
+    setPreviewError("");
+    try {
+      const res = await contributionPlanApi.previewPlan(chamaId, plan.id, {
+        amount: Number(draft.amount),
+        applies_to: { mode: draft.applies_mode, participant_ids: draft.applies_mode === "selected" ? draft.participant_ids : [] },
+        member_amount_overrides: overridesPayload(),
+      });
+      setPreview(res.data?.data || null);
+    } catch (err) {
+      setPreview(null);
+      setPreviewError(err.response?.data?.message || "Could not preview this change.");
+    } finally {
+      setPreviewBusy(false);
     }
   };
 
@@ -1116,6 +1162,70 @@ export default function ContributionWizard({ chamaId, behaviors = [], templates 
                   <span className="font-bold">{money(estimate.total)}</span> from {estimate.count} member{estimate.count === 1 ? "" : "s"}.
                 </p>
               )}
+              {editing && !nameOnly && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+                    <div>
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Preview impact</h4>
+                      <p className="text-[10px] font-medium text-slate-400">
+                        See who will owe what under these rules — nothing is written.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={runPreview}
+                      disabled={previewBusy}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-bold ${tone.solid} disabled:opacity-60`}
+                    >
+                      {previewBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Eye className="h-3 w-3" />}
+                      {preview ? "Refresh preview" : "Preview who pays"}
+                    </button>
+                  </div>
+                  {previewError && <p className="px-4 py-2 text-[11px] font-semibold text-rose-600">{previewError}</p>}
+                  {preview && (
+                    <div className="max-h-64 overflow-y-auto px-4 py-3">
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                        {preview.totals?.members ?? 0} member(s) · {preview.totals?.periods ?? 0} period(s) ·{" "}
+                        {money(preview.totals?.grand_total)} total
+                        {preview.plan?.hypothetical ? " (hypothetical)" : ""}
+                      </p>
+                      <table className="min-w-full text-[11px]">
+                        <thead>
+                          <tr className="text-left text-[9px] font-black uppercase tracking-wide text-slate-400">
+                            <th className="py-1 pr-3">Member</th>
+                            <th className="py-1 pr-3">Periods</th>
+                            <th className="py-1 text-right">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(preview.members || []).map((m) => (
+                            <tr key={m.membership_id} className="border-t border-slate-50 dark:border-slate-800">
+                              <td className="py-1.5 pr-3 font-semibold text-slate-800 dark:text-slate-100">{m.name}</td>
+                              <td className="py-1.5 pr-3 text-slate-500">
+                                {m.periods
+                                  .map((p) => `${p.label.split(" ")[0]}:${money(p.amount)}`)
+                                  .join(" · ")}
+                              </td>
+                              <td className="py-1.5 text-right font-mono font-bold text-slate-900 dark:text-white">{money(m.total)}</td>
+                            </tr>
+                          ))}
+                          {!(preview.members || []).length && (
+                            <tr><td colSpan={3} className="py-4 text-center text-slate-400">Nobody would be billed under these rules.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+              {editing && !nameOnly && (
+                <ToggleRow
+                  label="Send for approval"
+                  description="Another officer must sign off before these rule changes take effect. Members will see that the rules changed and when."
+                  checked={sendForApproval}
+                  onChange={setSendForApproval}
+                />
+              )}
             </>
           )}
         </div>
@@ -1137,7 +1247,7 @@ export default function ContributionWizard({ chamaId, behaviors = [], templates 
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-60 ${tone.solid}`}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-              {editing ? "Save changes" : "Create contribution"}
+              {editing ? (sendForApproval ? "Send for approval" : "Save changes") : "Create contribution"}
             </button>
           ) : (
             <button type="button" onClick={next} className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold ${tone.solid}`}>

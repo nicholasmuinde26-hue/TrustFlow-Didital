@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Clock3,
   Layers3,
+  Wallet2,
 } from "lucide-react";
 
 import useWorkspace from "@/app/hooks/useWorkspace";
@@ -400,6 +401,28 @@ export default function WorkspacesPage() {
             />
           </div>
         </header>
+
+        {/* ====================================================
+            PERSONAL SPACE — individual financial tracking
+        ==================================================== */}
+
+        <Link
+          to="/personal"
+          className="group mb-6 flex items-center gap-4 rounded-3xl border border-violet-200 bg-gradient-to-r from-violet-50 to-indigo-50 p-4 shadow-sm transition hover:border-violet-300 hover:shadow-md dark:border-violet-900/50 dark:from-violet-950/40 dark:to-indigo-950/40 sm:mb-8 sm:p-5"
+        >
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-600 text-white shadow-sm">
+            <Wallet2 size={22} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-black text-slate-900 dark:text-white">
+              Personal Space
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Track your own money — income, expenses, savings goals and bills. Private to you, separate from every workspace.
+            </p>
+          </div>
+          <ArrowRight size={18} className="shrink-0 text-violet-500 transition group-hover:translate-x-1" />
+        </Link>
 
         {/* ====================================================
             WORKSPACES

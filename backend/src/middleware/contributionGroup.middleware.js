@@ -154,12 +154,15 @@ async (
 
     if (!membership) {
       const groupCreated = await ContributionGroup.findById(groupId).lean();
-      if (groupCreated) {
-        const isOwner = String(groupCreated.created_by) === String(req.user._id);
-        const role = isOwner ? 'organizer' : 'member';
+      const isOwner = groupCreated && String(groupCreated.created_by) === String(req.user._id);
+      if (isOwner) {
+        // Only the group creator may be auto-provisioned. Everyone else
+        // must already hold an active membership — membership is granted
+        // through invitations, join codes, or organizer action, never by
+        // merely calling a member-gated endpoint.
         membership = await ContributionGroupMember.findOneAndUpdate(
           { contribution_group_id: groupId, user_id: req.user._id },
-          { contribution_group_id: groupId, user_id: req.user._id, role, status: 'active' },
+          { contribution_group_id: groupId, user_id: req.user._id, role: 'organizer', status: 'active' },
           { upsert: true, returnDocument: 'after' }
         ).lean();
       } else {

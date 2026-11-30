@@ -1,8 +1,73 @@
 import * as Security from './security.service.js';
 
-export async function ingest(req, res, next) { try { const result = await Security.ingestEvent(req.body); res.status(201).json({ success: true, data: result }); } catch (error) { next(error); } }
-export async function center(req, res, next) { try { res.json({ success: true, data: await Security.commandCenter() }); } catch (error) { next(error); } }
-export async function riskSignals(req, res, next) { try { res.json({ success: true, data: await Security.getRiskSignals() }); } catch (error) { next(error); } }
-export async function alerts(req, res, next) { try { const query = {}; if (req.query.status) query.status = req.query.status.toUpperCase(); if (req.query.severity) query.severity = req.query.severity.toUpperCase(); res.json({ success: true, data: await Security.listAlerts(query) }); } catch (error) { next(error); } }
-export async function alert(req, res, next) { try { const data = await Security.getAlert(req.params.alertId); if (!data) return res.status(404).json({ success: false, message: 'Security alert not found' }); res.json({ success: true, data }); } catch (error) { next(error); } }
-export async function respond(req, res, next) { try { const data = await Security.respondToAlert(req.params.alertId, req.body.action, req.user._id); res.json({ success: true, data }); } catch (error) { next(error); } }
+const wrap = (fn) => async (req, res, next) => {
+  try { res.json({ success: true, data: await fn(req) }); }
+  catch (error) { next(error); }
+};
+
+export const ingest = wrap(async (req) => Security.ingestEvent(req.body));
+export const center = wrap(() => Security.commandCenter());
+export const riskSignals = wrap(() => Security.getRiskSignals());
+
+export const alerts = wrap(async (req) => {
+  const query = {};
+  if (req.query.status) query.status = req.query.status.toUpperCase();
+  if (req.query.severity) query.severity = req.query.severity.toUpperCase();
+  return Security.listAlerts(query);
+});
+
+export const alert = wrap(async (req) => {
+  const data = await Security.getAlert(req.params.alertId);
+  if (!data) { const e = new Error('Security alert not found'); e.statusCode = 404; throw e; }
+  return data;
+});
+
+export const respond = wrap(async (req) =>
+  Security.respondToAlert(req.params.alertId, req.body.action, req.user._id, req.body.note || '')
+);
+
+// ---- Incidents ----
+export const incidents = wrap(async (req) =>
+  Security.listIncidents({ status: req.query.status, severity: req.query.severity })
+);
+export const incident = wrap(async (req) => {
+  const data = await Security.getIncident(req.params.incidentId);
+  if (!data) { const e = new Error('Incident not found'); e.statusCode = 404; throw e; }
+  return data;
+});
+export const updateIncident = wrap(async (req) =>
+  Security.updateIncident(req.params.incidentId, req.body || {}, req.user._id)
+);
+
+// ---- Event explorer ----
+export const events = wrap(async (req) =>
+  Security.listSecurityEvents({
+    eventType: req.query.eventType,
+    actorUserId: req.query.actorUserId,
+    ip: req.query.ip,
+    decision: req.query.decision,
+    minRisk: req.query.minRisk,
+    from: req.query.from,
+    to: req.query.to,
+    page: req.query.page,
+    limit: req.query.limit,
+  })
+);
+
+// ---- Trust profiles ----
+export const trustProfiles = wrap(async (req) =>
+  Security.listTrustProfiles({
+    entityType: req.query.entityType,
+    trustState: req.query.trustState,
+    minRisk: req.query.minRisk,
+    q: req.query.q,
+  })
+);
+export const trustProfile = wrap(async (req) => {
+  const data = await Security.getTrustProfile(req.params.entityType, req.params.entityId);
+  if (!data) { const e = new Error('Trust profile not found'); e.statusCode = 404; throw e; }
+  return data;
+});
+export const resetTrustProfile = wrap(async (req) =>
+  Security.resetTrustProfile(req.params.entityType, req.params.entityId)
+);

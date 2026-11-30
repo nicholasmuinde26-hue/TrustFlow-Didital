@@ -192,6 +192,36 @@ const contributionGroupMemberSchema =
 
         default: null
 
+      },
+
+
+      // ======================================
+      // EVENT RSVP
+      // ======================================
+      //
+      // A member's attendance response for the
+      // group's main event:
+      //
+      // going | maybe | declined | null
+      //
+      // ======================================
+
+      rsvp_status: {
+
+        type: String,
+
+        enum: [
+
+          'going',
+
+          'maybe',
+
+          'declined'
+
+        ],
+
+        default: null
+
       }
 
     },

@@ -86,6 +86,8 @@ export const contributeController = async (req, res, next) => {
       membership: req.membership,
       amount: req.body?.amount,
       phoneNumber: req.body?.phone_number || req.body?.phoneNumber,
+      paymentMethod: req.body?.payment_method || req.body?.paymentMethod,
+      walletPin: req.body?.wallet_pin || req.body?.walletPin,
     });
     res.status(200).json({ success: true, data: result });
   } catch (error) {

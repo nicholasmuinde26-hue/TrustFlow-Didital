@@ -1,6 +1,6 @@
 export { default as financeRoutes } from './finance.routes.js';
-export { reconcileMemberWalletDeposit, reconcileMemberWalletWithdrawal } from './memberWallet.service.js';
-export { creditMemberWallet, getMemberWallet, initiateMemberWalletDeposit, initiateMemberWalletWithdrawal, setMemberWalletPin, changeMemberWalletPin } from './memberWallet.service.js';
+export { reconcileMemberWalletDeposit, reconcileMemberWalletWithdrawal, verifyMemberWalletPin } from './memberWallet.service.js';
+export { creditMemberWallet, getMemberWallet, initiateMemberWalletDeposit, initiateMemberWalletWithdrawal, setMemberWalletPin, changeMemberWalletPin, registerMemberWalletPaymentListeners } from './memberWallet.service.js';
 export { assertCashInflowAllowed } from './cashDeposit.service.js';
 export { default as accountingService } from './accounting/accounting.service.js';
 export { default as financeAccountService } from './financeAccount.service.js';

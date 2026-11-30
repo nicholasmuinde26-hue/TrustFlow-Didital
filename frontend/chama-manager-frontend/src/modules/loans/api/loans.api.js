@@ -13,6 +13,7 @@ export default {
   respondGuarantee: (chamaId, loanId, decision) => api.post(`${base(chamaId)}/${loanId}/guarantee-response`, { decision }),
   repayments: (chamaId, loanId) => api.get(`${base(chamaId)}/${loanId}/repayments`),
   payByMpesa: (chamaId, loanId, payload) => api.post(`${base(chamaId)}/${loanId}/repayments/stk`, payload),
+  payByWallet: (chamaId, loanId, payload) => api.post(`${base(chamaId)}/${loanId}/repayments/wallet`, payload),
   portfolio: (chamaId) => api.get(`${base(chamaId)}/portfolio`),
   review: (chamaId, loanId) => api.get(`${base(chamaId)}/${loanId}/review`),
   decide: (chamaId, loanId, decision, comment, versionToken) => api.post(`${base(chamaId)}/${loanId}/decision`, { decision, comment, versionToken }),

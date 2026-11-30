@@ -40,6 +40,27 @@ const meetingSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    rsvps: {
+      type: [
+        {
+          user_id: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'User',
+            required: true,
+          },
+          status: {
+            type: String,
+            enum: ['going', 'not_going'],
+            required: true,
+          },
+          updated_at: {
+            type: Date,
+            default: Date.now,
+          },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

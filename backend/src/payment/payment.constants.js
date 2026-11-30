@@ -18,6 +18,7 @@ export const PAYMENT_PROVIDER = Object.freeze({
     WALLET: "wallet",
     STRIPE: "stripe",
     FLUTTERWAVE: "flutterwave",
+    PAYSTACK: "paystack",
     CASH: "cash"
 });
 

@@ -50,6 +50,7 @@ import {
 import Spinner from "@/shared/components/ui/Spinner";
 import {
   Card,
+  MoneyPageHeader,
   SectionHeading,
   StatusPill,
   Avatar,
@@ -1047,25 +1048,12 @@ function MemberFinanceView({
 
   return (
     <div className="space-y-6 pb-14">
-      <div>
-        <div className="mb-1 flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-mint-deep dark:text-mint">
-            <Wallet size={17} />
-          </div>
-
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">
-            My finance
-          </span>
-        </div>
-
-        <h1 className="text-2xl font-black tracking-tight text-slate-950 dark:text-mist">
-          My financial position
-        </h1>
-
-        <p className="mt-1 text-xs font-medium text-slate-500 dark:text-mist-muted">
-          Your contributions, obligations and savings.
-        </p>
-      </div>
+      <MoneyPageHeader
+        eyebrow="My finance"
+        icon={Wallet}
+        title="My financial position"
+        subtitle="Your contributions, obligations and savings."
+      />
 
       {/* Main member balance */}
       <BalanceHero

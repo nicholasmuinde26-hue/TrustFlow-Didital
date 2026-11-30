@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 
 const entrySchema = new mongoose.Schema({
   user_id: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
-  type: { type: String, enum: ["deposit", "withdrawal", "disbursement"], required: true },
+  type: { type: String, enum: ["deposit", "withdrawal", "disbursement", "payment"], required: true },
   amount: { type: mongoose.Schema.Types.Decimal128, required: true },
   status: { type: String, enum: ["pending", "completed", "failed"], default: "pending", index: true },
   source_type: { type: String, default: null },

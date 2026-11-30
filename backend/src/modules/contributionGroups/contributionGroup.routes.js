@@ -18,6 +18,8 @@ import {
 
   updateContributionGroupMemberRoleController,
 
+  updateMyContributionGroupRsvpController,
+
   inviteUserToContributionGroupController,
 
   getMyContributionGroupInvitationsController,
@@ -327,6 +329,39 @@ router.patch(
   requireContributionGroupManager,
 
   updateContributionGroupMemberRoleController
+
+);
+
+
+// ========================================
+// UPDATE MY RSVP
+// ========================================
+//
+// PATCH
+// /api/v1/contribution-groups/:groupId/rsvp
+//
+// Body:
+//
+// {
+//   "rsvp_status": "going" | "maybe" | "declined"
+// }
+//
+// Any active member updates their own
+// attendance response for the group's
+// main event. Stored on their
+// ContributionGroupMember record.
+//
+// ========================================
+
+router.patch(
+
+  '/:groupId/rsvp',
+
+  protect,
+
+  requireContributionGroupMember,
+
+  updateMyContributionGroupRsvpController
 
 );
 

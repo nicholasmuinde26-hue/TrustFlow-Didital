@@ -12,6 +12,7 @@ import mpesaService from "../../payment/providers/mpesa/mpesa.service.js";
 import AppError from '../../utils/AppError.js';
 import { PAYMENT_PROVIDER } from '../../payment/payment.constants.js';
 import { previewContributionPayment } from './contributionAllocation.service.js';
+import { verifyMemberWalletPin } from '../finance/memberWallet.service.js';
 
 const generateUniqueReference = (displayRef) => {
   const ts = Date.now();
@@ -66,16 +67,22 @@ const initiatePlanPayment = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Phone number is required for M-Pesa payments.' });
   }
 
+  const isCardRail = ['CARD', 'PAYSTACK'].includes(String(paymentMethod || '').toUpperCase());
+  const isWalletRail = String(paymentMethod || '').toUpperCase() === 'WALLET';
   const isOwnScopeOnly = req.permissionResult?.scope && req.permissionResult.scope !== 'all';
-  if (isOwnScopeOnly && paymentMethod !== 'MPESA') {
+  if (isOwnScopeOnly && paymentMethod !== 'MPESA' && !isCardRail && !isWalletRail) {
     return res.status(403).json({
       success: false,
-      message: 'Only the treasurer can record cash/bank payments. Use M-Pesa to pay your own contribution.',
+      message: 'Only the treasurer can record cash/bank payments. Use M-Pesa, card, or wallet balance to pay your own contribution.',
     });
   }
 
   const targetMembershipId = resolveTargetMembershipId(req);
   const chamaId = req.chama._id;
+
+  // Wallet spends debit real prepaid balance - the PIN gate lives here (never
+  // inside the payment payload, so it can't persist in intent metadata).
+  if (isWalletRail) await verifyMemberWalletPin(userId, req.body.walletPin);
 
   // Validates the plan, the member, the month and the amount; nothing is written.
   const preview = await previewContributionPayment({
@@ -102,7 +109,7 @@ const initiatePlanPayment = async (req, res) => {
     type: 'CONTRIBUTION', // the single contribution product
     amount: Number(amount),
     currency: 'KES',
-    provider: { name: paymentMethod === 'MPESA' ? PAYMENT_PROVIDER.MPESA : PAYMENT_PROVIDER.CASH },
+    provider: { name: paymentMethod === 'MPESA' ? PAYMENT_PROVIDER.MPESA : isCardRail ? PAYMENT_PROVIDER.PAYSTACK : isWalletRail ? PAYMENT_PROVIDER.WALLET : PAYMENT_PROVIDER.CASH },
     actorId: userId,
     chamaId,
     participantId: targetMembershipId,
@@ -118,6 +125,8 @@ const initiatePlanPayment = async (req, res) => {
       period_key: periodKey,
       // This marker is what routes settlement to the allocation service.
       allocation: { mode: periodKey ? 'specific' : 'oldest_first', period_key: periodKey },
+      callbackUrl: req.body.callbackUrl || undefined,
+      customerEmail: req.user?.email || undefined,
     },
     idempotencyKey: key,
   });
@@ -170,13 +179,22 @@ class ContributionPaymentController {
       // (scope: 'all') - members self-recording cash would let anyone mark
       // themselves paid for free. Members can only pay via a real M-Pesa
       // STK push to their own phone.
+      // CARD/PAYSTACK and WALLET are real-money rails like MPESA - members may
+      // use them for their own obligations; only cash/bank stay
+      // treasurer-recorded.
+      const isCardRail = ['CARD', 'PAYSTACK'].includes(String(paymentMethod || '').toUpperCase());
+      const isWalletRail = String(paymentMethod || '').toUpperCase() === 'WALLET';
       const isOwnScopeOnly = req.permissionResult?.scope && req.permissionResult.scope !== 'all';
-      if (isOwnScopeOnly && paymentMethod !== 'MPESA') {
+      if (isOwnScopeOnly && paymentMethod !== 'MPESA' && !isCardRail && !isWalletRail) {
         return res.status(403).json({
           success: false,
-          message: "Only the treasurer can record cash/bank payments. Use M-Pesa to pay your own contribution.",
+          message: "Only the treasurer can record cash/bank payments. Use M-Pesa, card, or wallet balance to pay your own contribution.",
         });
       }
+
+      // Wallet spends debit real prepaid balance - PIN verified here, before
+      // the payment payload is built, so it never reaches intent metadata.
+      if (isWalletRail) await verifyMemberWalletPin(userId, req.body.walletPin);
 
       const baseKey = idempotencyKey || crypto.createHash('sha256').update(`${userId}:${obligationId}:${amount}:${paymentMethod || 'cash'}`).digest('hex');
 
@@ -205,6 +223,11 @@ class ContributionPaymentController {
       const obligation = await ContributionObligation.findById(obligationId).populate('plan_id', 'name contribution_type behavior system_key');
       if (!obligation) return res.status(404).json({ success: false, message: "Obligation not found" });
       if (obligation.status === 'paid') return res.status(409).json({ success: false, message: "Obligation already paid" });
+      // Same rule the allocation path enforces: a waived or cancelled due is
+      // not payable - otherwise markPaid would resurrect it to partially_paid.
+      if (['waived', 'cancelled'].includes(obligation.status)) {
+        return res.status(409).json({ success: false, message: `This obligation is ${obligation.status} and cannot be paid.` });
+      }
       const isFineObligation = obligation.plan_id?.behavior === 'fine' || obligation.plan_id?.system_key === 'late_penalties';
       if (isFineObligation) {
         const outstanding = Math.max(0, Number(obligation.expected_amount?.toString?.() ?? obligation.expected_amount) - Number(obligation.paid_amount?.toString?.() ?? obligation.paid_amount ?? 0));
@@ -223,7 +246,7 @@ class ContributionPaymentController {
         amount: Number(amount),
         currency: obligation.currency || 'KES',
         provider: {
-          name: paymentMethod === 'MPESA' ? PAYMENT_PROVIDER.MPESA : PAYMENT_PROVIDER.CASH
+          name: paymentMethod === 'MPESA' ? PAYMENT_PROVIDER.MPESA : isCardRail ? PAYMENT_PROVIDER.PAYSTACK : isWalletRail ? PAYMENT_PROVIDER.WALLET : PAYMENT_PROVIDER.CASH
         },
         // top-level fields required by PaymentContext
         actorId: userId,
@@ -242,7 +265,9 @@ class ContributionPaymentController {
           description: `Contribution to ${obligation.plan_id?.name || 'Plan'}`,
           ownerType: obligation.owner_type,
           periodStart: obligation.period_start,
-          periodEnd: obligation.period_end
+          periodEnd: obligation.period_end,
+          callbackUrl: req.body.callbackUrl || undefined,
+          customerEmail: req.user?.email || undefined,
         },
         idempotencyKey: key
       };

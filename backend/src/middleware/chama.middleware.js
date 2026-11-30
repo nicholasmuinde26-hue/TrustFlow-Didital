@@ -337,12 +337,23 @@ export const requireChamaMember = async (
       // --------------------------------------
       const group = await ContributionGroup.findById(chamaId);
       if (group) {
+        // Hard workspace boundary: a client-supplied ID is a filter, not
+        // proof of access. The caller must hold an ACTIVE group membership
+        // (or be the group creator). Without this, any authenticated user
+        // could pass requireChamaMember for a group they don't belong to
+        // via workspace-scoped routes (/workspaces/:id/*, owner_id params).
         let groupMember = await ContributionGroupMember.findOne({
           user_id: req.user._id,
           contribution_group_id: group._id,
+          status: 'active',
         });
 
-        const isOrganizer = String(group.created_by) === String(req.user._id) || groupMember?.role === "organizer";
+        const isCreator = String(group.created_by) === String(req.user._id);
+        if (!groupMember && !isCreator) {
+          throw new AppError('You are not a member of this contribution group', 403);
+        }
+
+        const isOrganizer = isCreator || ['organizer', 'co_organizer'].includes(groupMember?.role);
         const role = isOrganizer ? "treasurer" : (groupMember?.role || "member");
 
         req.chama = {
@@ -369,6 +380,9 @@ export const requireChamaMember = async (
       // --------------------------------------
       const business = await Business.findById(chamaId);
       if (business) {
+        if (business.status === 'suspended') {
+          throw new AppError('This business workspace has been suspended', 403);
+        }
         const chamaMembership = business.owner_type === 'chama'
           ? await ChamaMembership.findOne({ chama_id: business.owner_id, user_id: req.user._id, status: 'active' }).select('role')
           : null;

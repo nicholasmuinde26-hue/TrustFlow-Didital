@@ -12,8 +12,11 @@ import ContributionPledge from "../models/ContributionPledge.js";
 import { sendPublicGivingReceipt } from '../services/publicGivingReceipt.service.js';
 import { isPublicGivingIntent } from '../modules/publicGiving/publicGiving.logic.js';
 import MpesaAttempt from "../models/MpesaAttempt.js";
+import { MemberWalletEntry } from "../models/MemberWallet.js";
+import { reconcileMemberWalletDeposit } from "../modules/finance/memberWallet.service.js";
 import mpesaService from "../payment/providers/mpesa/mpesa.service.js";
 import paymentService from "../payment/payment.service.js";
+import providerRegistry from "../payment/providers/provider.registry.js";
 import { PAYMENT_STATUS } from "../payment/payment.constants.js";
 
 const SWEEP_INTERVAL_MS = Number(process.env.MPESA_RECONCILE_INTERVAL_MS) || 30_000;
@@ -122,6 +125,31 @@ async function restoreSettledPublicDonation(obligationId) {
   }
 }
 
+// Paystack has no STK query - /transaction/verify/:reference is the
+// authoritative check. Webhooks are the primary path; this sweep is the
+// safety net for a missed charge.success (e.g. wallet top-ups, where a
+// stuck intent means money taken but the wallet never credited).
+const reconcilePaystackOne = async (intent) => {
+  const reference = intent.provider_request_id || intent.reference;
+  if (!reference) return;
+  try {
+    const provider = providerRegistry.get('paystack');
+    const result = await provider.query(reference);
+    if (!result || result.status === 'pending') return;
+
+    await paymentService.processCallback({
+      provider: 'paystack',
+      paymentId: intent._id,
+      success: result.status === PAYMENT_STATUS.COMPLETED,
+      status: result.status === PAYMENT_STATUS.COMPLETED ? PAYMENT_STATUS.COMPLETED : PAYMENT_STATUS.FAILED,
+      providerData: result.rawResponse,
+      metadata: { productType: intent.type },
+    });
+  } catch (error) {
+    console.error(`[reconciliation] Failed to reconcile Paystack PaymentIntent ${intent._id}:`, error.message);
+  }
+};
+
 export const sweepStalePaymentIntents = async ({ publicGivingOnly = false, excludePublicGiving = false } = {}) => {
   if (sweepInProgress) return;
   sweepInProgress = true;
@@ -155,8 +183,21 @@ export const sweepStalePaymentIntents = async ({ publicGivingOnly = false, exclu
       await new Promise(r => setTimeout(r, 500)); // 500ms backoff to avoid 429
     }
 
+    // Same staleness window for card payments - provider-scoped so the
+    // M-Pesa filters/publicGiving carve-outs above don't apply.
+    const paystackStale = await PaymentIntent.find({
+      provider: 'paystack',
+      status: { $in: ["pending", "processing"] },
+      updatedAt: { $lte: cutoff, $gte: oldestAllowed },
+    }).sort({ updatedAt: 1 }).limit(BATCH_SIZE);
+
+    for (const intent of paystackStale) {
+      await reconcilePaystackOne(intent);
+      await new Promise(r => setTimeout(r, 500));
+    }
+
     const timeoutFilter = {
-        provider: "mpesa",
+        provider: { $in: ["mpesa", "paystack"] },
         status: { $in: ["pending", "processing"] },
         updatedAt: { $lt: oldestAllowed },
     };
@@ -166,7 +207,7 @@ export const sweepStalePaymentIntents = async ({ publicGivingOnly = false, exclu
       {
         $set: {
           status: "failed",
-          failure_reason: "No confirmation received from M-Pesa within the expected window",
+          failure_reason: "No confirmation received from the payment provider within the expected window",
           failed_at: new Date(),
         },
       }
@@ -175,6 +216,26 @@ export const sweepStalePaymentIntents = async ({ publicGivingOnly = false, exclu
     if (publicGivingOnly) {
       const timedOut = await PaymentIntent.find({ ...timeoutFilter, status: 'failed' }).select('obligation_id').lean();
       for (const intent of timedOut) await rollbackUnsettledPublicDonation(intent.obligation_id);
+    }
+
+    // Wallet top-up entries (WALLET-<entryId> references) mirror a
+    // PaymentIntent. The event listener covers the normal path; this catches
+    // entries whose intent settled without an event reaching the bus.
+    const staleWalletEntries = await MemberWalletEntry.find({
+      type: 'deposit',
+      status: 'pending',
+      checkout_request_id: /^WALLET-/,
+      updatedAt: { $lt: oldestAllowed },
+    }).limit(BATCH_SIZE);
+
+    for (const entry of staleWalletEntries) {
+      const intent = await PaymentIntent.findOne({ reference: entry.checkout_request_id }).select('status').lean();
+      if (!intent) continue;
+      if (intent.status === PAYMENT_STATUS.COMPLETED) {
+        await reconcileMemberWalletDeposit({ checkoutRequestId: entry.checkout_request_id, success: true, receipt: entry.checkout_request_id });
+      } else if (intent.status === PAYMENT_STATUS.FAILED || intent.status === PAYMENT_STATUS.CANCELLED) {
+        await reconcileMemberWalletDeposit({ checkoutRequestId: entry.checkout_request_id, success: false, reason: 'Payment was not completed' });
+      }
     }
 
     if (timeoutResult.modifiedCount > 0) {

@@ -16,7 +16,9 @@ import {
   getOtpChannelsController,
   createAuthHandoffController,
   redeemAuthHandoffController,
+  googleSignInController,
 } from './auth.controller.js';
+import { requireRegistrationOpen } from '../../services/platformSettings.service.js';
 
 import { protect } from '../../middleware/auth.middleware.js';
 
@@ -76,7 +78,7 @@ router.post('/refresh', authLimiter, refreshTokenController);
  * @desc    Validate registration details & send security OTP code (Step 1 of 2)
  * @access  Public
  */
-router.post('/register', authLimiter, registerController);
+router.post('/register', authLimiter, requireRegistrationOpen, registerController);
 
 /**
  * @route   POST /api/auth/login
@@ -84,6 +86,15 @@ router.post('/register', authLimiter, registerController);
  * @access  Public
  */
 router.post('/login', authLimiter, loginController);
+
+/**
+ * @route   POST /api/auth/google
+ * @desc    Verify a Google ID token. Existing accounts get tokens
+ *          directly; new emails get { status: 'needs_registration' }
+ *          so the client can prefill the normal register flow.
+ * @access  Public
+ */
+router.post('/google', authLimiter, googleSignInController);
 
 // Cross-app session handoff. Codes are one-time, expire after 60 seconds,
 // and are redeemed for a fresh session by the destination app.

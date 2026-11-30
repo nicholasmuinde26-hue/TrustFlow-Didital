@@ -24,6 +24,30 @@ export const IMAGE_LIMITS = {
   certificate: 1_400_000,
 };
 
+// Case evidence files (scanned certificates, permit photos, PDFs) ride the
+// same inline data-URI convention as avatars because the project has no
+// object storage yet. The cap keeps a single request comfortably inside the
+// 5mb JSON body limit after base64 inflation (~4mb chars ≈ 3mb file).
+const DOC_PREFIX = /^data:(application\/pdf|image\/(png|jpe?g|webp));base64,/i;
+export const DOCUMENT_LIMITS = {
+  caseDocument: 4_000_000,
+};
+
+export function assertDocumentDataUri(value, { label = "Document", maxChars = DOCUMENT_LIMITS.caseDocument } = {}) {
+  if (typeof value !== "string" || !value.startsWith("data:")) {
+    throw new AppError(`${label} must be a PDF or PNG/JPEG/WEBP file`, 400);
+  }
+  if (!DOC_PREFIX.test(value)) {
+    throw new AppError(`${label} must be a PDF, PNG, JPEG or WEBP file`, 400);
+  }
+  if (value.length > maxChars) {
+    throw new AppError(`${label} is too large. Use a smaller file.`, 413);
+  }
+  const body = value.slice(value.indexOf(",") + 1);
+  if (!BASE64_BODY.test(body)) throw new AppError(`${label} is not a valid file`, 400);
+  return value;
+}
+
 export function assertImageDataUri(value, { label = "Image", maxChars = IMAGE_LIMITS.kyc, required = true } = {}) {
   if (value === undefined || value === null || value === "") {
     if (required) throw new AppError(`${label} is required`, 400);

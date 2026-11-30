@@ -41,6 +41,13 @@ export function toChatDTO(message) {
     edited:
       !!message.edited_at,
 
+    // Member ids who have opened this conversation — lets clients render
+    // unread markers without exposing message content.
+    read_by:
+      (message.read_by || []).map(
+        (id) => String(id?._id || id)
+      ),
+
     created_at:
       message.createdAt,
 

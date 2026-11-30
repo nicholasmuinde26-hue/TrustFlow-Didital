@@ -89,6 +89,45 @@ export function Card({ className = "", children, ...rest }) {
   );
 }
 
+// The one page header for the whole Money & Contributions section.
+// Every page used to hand-roll its own <h1> row with slightly different
+// type scale, alignment and action layout; this keeps the eyebrow, title,
+// subtitle and action cluster identical everywhere.
+export function MoneyPageHeader({ eyebrow, icon: Icon, title, subtitle, status, actions }) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        {eyebrow && (
+          <div className="mb-1 flex items-center gap-2">
+            {Icon && (
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-mint-deep dark:text-mint">
+                <Icon size={17} />
+              </div>
+            )}
+            <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-mist-muted">
+              {eyebrow}
+            </span>
+          </div>
+        )}
+        <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-mist sm:text-3xl">
+          {title}
+        </h1>
+        {subtitle && (
+          <div className="mt-1 text-xs font-medium text-slate-500 dark:text-mist-muted">
+            {subtitle}
+          </div>
+        )}
+      </div>
+      {(status || actions) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {status}
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SectionHeading({ title, subtitle, action }) {
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">

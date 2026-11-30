@@ -256,7 +256,12 @@ export default function ContributionsOversightTab({ chamaId, type }) {
   const handleWizardDone = async (result) => {
     setShowWizard(false);
     setEditingPlan(null);
-    if (result?.mode === "edit") {
+    if (result?.mode === "approval") {
+      setNotice({
+        type: "success",
+        text: `Rule change for ${editingPlan?.name || "the contribution"} sent for approval. It applies once an officer signs off.`,
+      });
+    } else if (result?.mode === "edit") {
       const o = result.outcome || {};
       const bits = [];
       if (o.repriced) bits.push(`${o.repriced} future period(s) repriced`);
@@ -514,6 +519,14 @@ export default function ContributionsOversightTab({ chamaId, type }) {
                                 Paused
                               </span>
                             )}
+                            {plan.pending_change && (
+                              <span
+                                title={`Rule change awaiting approval: ${(plan.pending_change.fields || []).join(", ")}`}
+                                className="ml-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+                              >
+                                Awaiting approval
+                              </span>
+                            )}
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500">
                             {plan.aligned
@@ -543,6 +556,12 @@ export default function ContributionsOversightTab({ chamaId, type }) {
 
                       {expanded && (
                         <div className="space-y-4 border-t border-slate-100 px-4 py-4 dark:border-slate-800">
+                          {plan.pending_change && (
+                            <Notice tone="info">
+                              A rule change ({(plan.pending_change.fields || []).join(", ")}) is waiting for officer sign-off in the approvals inbox.
+                              It applies to future periods only once approved — past charges are never rewritten.
+                            </Notice>
+                          )}
                           {plan.status === "paused" && (
                             <Notice tone="info">
                               Paused{plan.paused_at ? ` since ${toDateInput(plan.paused_at)}` : ""}

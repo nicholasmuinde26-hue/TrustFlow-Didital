@@ -4,6 +4,7 @@ import MemberStatementService from './memberStatement.service.js';
 import UssdService from './ussd.service.js';
 import BurialChamaSetupWizardService from './setupWizard.service.js';
 import BurialOperationsService from './burialOperations.service.js';
+import LegacyImportService from './legacyImport.service.js';
 
 // ======================================================
 // BURIAL CHAMA CONTROLLER
@@ -51,6 +52,18 @@ class BurialChamaController {
   static async getBurialCase(req, res) {
     try { res.json({ success: true, data: await BurialChamaService.getBurialCase(req.params.caseId, req.membership.chama_id, req.membership._id, req.membership.role) }); }
     catch (error) { res.status(404).json({ success: false, message: error.message }); }
+  }
+  static async getCaseLevyCollection(req, res) {
+    try { res.json({ success: true, data: await BurialChamaService.getCaseLevyCollection(req.params.caseId, req.membership.chama_id, req.membership._id, req.membership.role) }); }
+    catch (error) { res.status(404).json({ success: false, message: error.message }); }
+  }
+  static async getArrearsAgeing(req, res) {
+    try { res.json({ success: true, data: await BurialChamaService.getArrearsAgeing(req.membership.chama_id, req.membership._id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+  static async sendArrearsReminders(req, res) {
+    try { res.json({ success: true, data: await BurialChamaService.sendArrearsReminders(req.membership.chama_id, req.membership._id, req.membership.role, req.user.id) }); }
+    catch (error) { res.status(403).json({ success: false, message: error.message }); }
   }
   static async addCaseDocuments(req, res) {
     try { res.status(201).json({ success: true, data: await BurialChamaService.addCaseDocuments(req.params.caseId, req.membership.chama_id, req.user.id, req.body.documents) }); }
@@ -902,6 +915,50 @@ class BurialChamaController {
         message: error.message
       });
     }
+  }
+
+  // ======================================================
+  // LEGACY IMPORT (digitization) ROUTES
+  // ======================================================
+
+  static async listLegacyImportBatches(req, res) {
+    try { res.json({ success: true, data: await LegacyImportService.listBatches(req.membership.chama_id, req.membership.role) }); }
+    catch (error) { res.status(403).json({ success: false, message: error.message }); }
+  }
+
+  static async createLegacyImportBatch(req, res) {
+    try { res.status(201).json({ success: true, data: await LegacyImportService.createBatch(req.membership.chama_id, req.body, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+
+  static async getLegacyImportBatch(req, res) {
+    try { res.json({ success: true, data: await LegacyImportService.getBatch(req.params.batchId, req.membership.chama_id, req.membership.role) }); }
+    catch (error) { res.status(404).json({ success: false, message: error.message }); }
+  }
+
+  static async updateLegacyImportBatch(req, res) {
+    try { res.json({ success: true, data: await LegacyImportService.updateBatch(req.params.batchId, req.membership.chama_id, req.body, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+
+  static async addLegacyImportRecord(req, res) {
+    try { res.status(201).json({ success: true, data: await LegacyImportService.addRecord(req.params.batchId, req.membership.chama_id, req.body, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+
+  static async updateLegacyImportRecord(req, res) {
+    try { res.json({ success: true, data: await LegacyImportService.updateRecord(req.params.batchId, req.params.recordId, req.membership.chama_id, req.body, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+
+  static async importLegacyRecord(req, res) {
+    try { res.status(201).json({ success: true, data: await LegacyImportService.importRecord(req.params.batchId, req.params.recordId, req.membership.chama_id, req.body, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
+  }
+
+  static async completeLegacyImportBatch(req, res) {
+    try { res.json({ success: true, data: await LegacyImportService.completeBatch(req.params.batchId, req.membership.chama_id, req.user.id, req.membership.role) }); }
+    catch (error) { res.status(400).json({ success: false, message: error.message }); }
   }
 }
 

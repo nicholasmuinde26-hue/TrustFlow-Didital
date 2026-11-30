@@ -21,7 +21,7 @@ export default function useChamaOverviewData(workspaceId, isFullView, modules = 
 
   const trend = useQuery({ queryKey: [ROOT, workspaceId, "trend"], queryFn: () => financeService.getTrend(workspaceId), enabled: official, ...opts });
   const gl = useQuery({ queryKey: [ROOT, workspaceId, "gl"], queryFn: () => financeService.getGlBalance(workspaceId), enabled: official, ...opts });
-  const loans = useQuery({ queryKey: [ROOT, workspaceId, "loans"], queryFn: () => loanService.getDashboard(workspaceId), enabled: official && on("loans"), ...opts });
+  const loans = useQuery({ queryKey: [ROOT, workspaceId, "loans"], queryFn: () => loanService.getDashboard(workspaceId, { includePortfolio: true }), enabled: official && on("loans"), ...opts });
   const contrib = useQuery({ queryKey: [ROOT, workspaceId, "contrib"], queryFn: async () => (await contributionPlanApi.getMemberContributions(workspaceId))?.data?.data ?? null, enabled: official && on("contributions"), ...opts });
   const mgr = useQuery({ queryKey: [ROOT, workspaceId, "mgr"], queryFn: async () => (await mgrApi.getOverview(workspaceId))?.data?.data ?? null, enabled: Boolean(workspaceId) && on("mgr"), ...opts });
 

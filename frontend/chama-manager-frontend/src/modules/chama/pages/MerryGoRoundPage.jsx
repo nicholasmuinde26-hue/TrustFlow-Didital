@@ -25,12 +25,11 @@ import {
   Trash2,
 } from "lucide-react";
 import useWorkspace from "@/app/hooks/useWorkspace";
+import { MoneyPageHeader, money } from "@/modules/finance/components/FinanceUi";
 import mgrApi from "../api/mgr.api";
 import MgrSetupWizard from "../components/MgrSetupWizard";
 import MgrTracker from "../components/MgrTracker";
 import useStkPushFlow from "@/shared/hooks/useStkPushFlow";
-
-const money = (val) => `KES ${Number(val || 0).toLocaleString()}`;
 
 const STATUS_BADGE = {
   upcoming: { label: "Upcoming", color: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400" },
@@ -868,16 +867,10 @@ export default function MerryGoRoundPage() {
   if (!loading && (!overview?.hasPolicy)) {
     return (
       <div className="space-y-6 font-sans text-slate-900 dark:text-slate-100 pb-12">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Merry-Go-Round (MGR)
-            </h1>
-            <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-              Controlled financial workflow for chama rotating payouts
-            </p>
-          </div>
-        </div>
+        <MoneyPageHeader
+          title="Merry-Go-Round (MGR)"
+          subtitle="Controlled financial workflow for chama rotating payouts"
+        />
 
         <div className="rounded-3xl border-2 border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 p-12 flex flex-col items-center text-center gap-4">
           <div className="h-16 w-16 rounded-full bg-amber-100 dark:bg-amber-950 flex items-center justify-center text-amber-600">
@@ -968,6 +961,12 @@ export default function MerryGoRoundPage() {
           </button>
         </div>
       )}
+
+      {/* ── PAGE HEADER ──────────────────────────────── */}
+      <MoneyPageHeader
+        title="Merry-Go-Round (MGR)"
+        subtitle="Rotating payouts — who's paid, who's next, and what still needs sign-off"
+      />
 
       {/* ── TOP STAT BANNER (Light Theme) ─────────────────── */}
       <div className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-6">

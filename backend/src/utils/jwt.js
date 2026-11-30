@@ -93,6 +93,14 @@ export const generateAdminStepUpToken = (userId) => jwt.sign(
   { expiresIn: '5m' }
 );
 
+// Short-lived, read-only "view as user" token issued to an admin who passed
+// step-up. The `purpose` claim is what auth.middleware uses to block writes.
+export const generateImpersonationToken = (userId, adminUserId) => jwt.sign(
+  { id: userId, purpose: 'impersonation', impersonatedBy: adminUserId },
+  JWT_ACCESS_SECRET,
+  { expiresIn: '15m' }
+);
+
 // ========================================
 // BACKWARD COMPATIBILITY ALIASES
 // ========================================

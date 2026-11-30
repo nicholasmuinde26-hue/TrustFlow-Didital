@@ -167,7 +167,8 @@ export async function sendRemindersController(req, res, next) {
   try {
     const { roundId } = req.params;
     const userId = req.user._id || req.user.id;
-    const result = await mgrService.sendReminders({ roundId, actorUserId: userId });
+    const { channels, participantId } = req.body || {};
+    const result = await mgrService.sendReminders({ roundId, actorUserId: userId, channels, participantId });
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
     return res.status(400).json({ success: false, message: error.message });

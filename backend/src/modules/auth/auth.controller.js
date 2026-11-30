@@ -10,6 +10,7 @@ import {
   createAuthHandoff,
   redeemAuthHandoff,
 } from './auth.service.js';
+import { signInWithGoogle } from './googleAuth.service.js';
 
 import AppError from '../../utils/AppError.js';
 import { PROFILE_UPDATE_FIELDS } from '../../utils/Userprofile.js';
@@ -236,4 +237,21 @@ export const redeemAuthHandoffController = async (req, res, next) => {
     const result = await redeemAuthHandoff(req.body?.code);
     res.status(200).json({ success: true, data: result });
   } catch (error) { next(error); }
+};
+
+// ========================================
+// GOOGLE SIGN-IN
+// ========================================
+
+export const googleSignInController = async (req, res, next) => {
+  try {
+    const { idToken } = req.body || {};
+    if (!idToken || typeof idToken !== 'string') {
+      throw new AppError('Google idToken is required', 400);
+    }
+    const result = await signInWithGoogle({ idToken, context: requestContext(req) });
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
 };

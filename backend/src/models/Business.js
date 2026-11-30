@@ -32,6 +32,9 @@ const businessSchema = new mongoose.Schema({
   mpesa_till: { type: String, default: null, trim: true },
   mpesa_paybill: { type: String, default: null, trim: true },
   created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  // Platform-level kill switch: 'suspended' blocks every member/official
+  // route through the workspace middleware, same as a suspended Chama.
+  status: { type: String, enum: ["active", "suspended"], default: "active", index: true },
 }, { timestamps: true });
 
 export default mongoose.models.Business || mongoose.model("Business", businessSchema);

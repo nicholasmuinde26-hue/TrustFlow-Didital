@@ -8,6 +8,9 @@ import { LOAN_STATUS, paymentReference } from './Loan.constants.js';
 import { createAuditLog, AUDIT_SCOPE_TYPES } from '../../services/audit.service.js';
 import { AUDIT_ACTIONS } from '../../constants/audit.constants.js';
 import mpesaService from '../../payment/providers/mpesa/mpesa.service.js';
+import paymentService from '../../payment/payment.service.js';
+import { PAYMENT_PROVIDER } from '../../payment/payment.constants.js';
+import { verifyMemberWalletPin, creditMemberWallet } from '../finance/memberWallet.service.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -223,6 +226,82 @@ export async function initiateStkRepayment({ chama, loanId, membership, amount, 
 }
 
 /**
+ * Pays down a member's own loan from their personal MemberWallet balance.
+ * The wallet provider settles synchronously (the debit IS the settlement),
+ * so once paymentService.initiate() returns the money has moved and we can
+ * apply it to the loan immediately via recordRepayment - which posts the
+ * loan's own GL entries through loanAccounting. The 'loan' productType is
+ * deliberately unknown to FinanceEngine's rule table so the ledger isn't
+ * posted twice.
+ */
+export async function initiateWalletRepayment({ chama, loanId, membership, amount, walletPin, userId }) {
+  const numericAmount = Number(amount);
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    throw new AppError('Repayment amount must be greater than zero', 400);
+  }
+
+  const loan = await ChamaLoan.findOne({ _id: loanId, chama_id: chama._id });
+  if (!loan) throw new AppError('Loan not found', 404);
+  if (!OPEN_FOR_REPAYMENT.includes(loan.status)) {
+    throw new AppError(`Loan is not currently open for repayment (status: ${loan.status})`, 400);
+  }
+  if (String(loan.membership_id) !== String(membership._id)) {
+    throw new AppError('You can only repay your own loan', 403);
+  }
+
+  // Wallet spends debit real prepaid balance - PIN verified here, before
+  // the payment payload is built, so it never reaches intent metadata.
+  await verifyMemberWalletPin(userId, walletPin);
+
+  const result = await paymentService.initiate({
+    type: 'loan',
+    amount: numericAmount,
+    currency: 'KES',
+    provider: { name: PAYMENT_PROVIDER.WALLET },
+    actorId: userId,
+    chamaId: chama._id,
+    participantId: membership._id,
+    participantType: 'ChamaMembership',
+    reference: paymentReference(),
+    displayReference: 'LOAN-REPAY',
+    metadata: {
+      description: `Loan repayment ${loan.reference || ''}`.trim(),
+      ownerType: 'Chama',
+      loan_id: String(loan._id),
+      loan_reference: loan.reference || null,
+      payment_method: 'wallet',
+    },
+  });
+
+  // The wallet debit already committed inside initiate(); if applying the
+  // repayment fails the member was charged for nothing, so refund the
+  // wallet before surfacing the error.
+  try {
+    const { payment } = await recordRepayment({
+      chama,
+      loanId: loan._id,
+      amount: numericAmount,
+      source: 'wallet',
+      externalReference: result.reference,
+      recordedBy: userId,
+    });
+    return { loan: payment ? (await ChamaLoan.findById(loan._id)) : loan, payment, paymentIntentId: result.paymentIntentId, reference: result.reference };
+  } catch (error) {
+    await creditMemberWallet({
+      userId,
+      amount: numericAmount,
+      sourceType: 'payment',
+      sourceId: `loan-repayment-refund-${result.paymentIntentId}`,
+      createdBy: userId,
+      externalReference: result.reference,
+    }).catch((refundError) => {
+      console.error('[loans] wallet repayment refund failed:', refundError.message);
+    });
+    throw error;
+  }
+}
+
+/**
  * Called from the shared M-Pesa STK callback once Safaricom confirms
  * (or fails) an STK repayment initiated above. Returns true if this
  * callback belonged to a loan repayment (so the caller can stop
@@ -315,5 +394,6 @@ export default {
   refreshLoanStatus,
   refreshAllLoans,
   initiateStkRepayment,
+  initiateWalletRepayment,
   reconcileStkRepayment,
 };

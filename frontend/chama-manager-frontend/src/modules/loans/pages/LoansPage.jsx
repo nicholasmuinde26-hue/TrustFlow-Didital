@@ -29,6 +29,7 @@ import useWorkspace from "@/app/hooks/useWorkspace";
 import { useTerminology } from '@/modules/workspaces/index.js';
 import loanService from "../services/loan.service";
 import memberService from "@/modules/members/services/members.service";
+import useMyWallet from "@/modules/finance/hooks/useMyWallet";
 import { isLoanOfficial } from '@/modules/workspaces/index.js';
 
 const money = (val) => `KES ${Number(val || 0).toLocaleString()}`;
@@ -302,14 +303,17 @@ export default function LoansPage() {
   const [repayLoanId, setRepayLoanId] = useState(null);
   const [repayAmount, setRepayAmount] = useState("");
   const [repayPhone, setRepayPhone] = useState("");
+  const [repayMethod, setRepayMethod] = useState("mpesa");
+  const [repayPin, setRepayPin] = useState("");
   const [repaying, setRepaying] = useState(false);
+  const { wallet: memberWallet } = useMyWallet(workspaceId);
 
   const loadData = async () => {
     if (!workspaceId) return;
     setLoading(true);
     try {
       const [dashRes, guaranteesRes, membersRes, policyRes] = await Promise.allSettled([
-        loanService.getDashboard(workspaceId),
+        loanService.getDashboard(workspaceId, { includePortfolio: mayReviewLoans }),
         loanService.getMyGuarantees(workspaceId),
         memberService.list("chama", workspaceId),
         loanService.getPolicy(workspaceId),
@@ -429,6 +433,8 @@ export default function LoansPage() {
     setRepayLoanId(loanId);
     setRepayAmount(loan ? String(getOutstanding(loan)) : "");
     setRepayPhone("");
+    setRepayMethod("mpesa");
+    setRepayPin("");
     setActionMessage({ text: "", isError: false });
   }
 
@@ -437,18 +443,32 @@ export default function LoansPage() {
   }
 
   async function handleRepaySubmit(e) {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (!repayAmount || Number(repayAmount) <= 0) {
       setActionMessage({ text: "Enter a valid repayment amount.", isError: true });
       return;
     }
     setRepaying(true);
     try {
-      await loanService.startMpesaRepayment(workspaceId, repayLoanId, {
-        amount: Number(repayAmount),
-        phone_number: repayPhone || undefined,
-      });
-      setActionMessage({ text: "M-Pesa prompt sent — enter your PIN on your phone to complete the repayment.", isError: false });
+      if (repayMethod === "wallet") {
+        if ((repayPin || "").length < 4) {
+          setActionMessage({ text: "Enter your wallet PIN.", isError: true });
+          setRepaying(false);
+          return;
+        }
+        await loanService.repayWithWallet(workspaceId, repayLoanId, {
+          amount: Number(repayAmount),
+          wallet_pin: repayPin,
+        });
+        setActionMessage({ text: "Repayment paid from your wallet.", isError: false });
+        window.dispatchEvent(new Event("finance:updated"));
+      } else {
+        await loanService.startMpesaRepayment(workspaceId, repayLoanId, {
+          amount: Number(repayAmount),
+          phone_number: repayPhone || undefined,
+        });
+        setActionMessage({ text: "M-Pesa prompt sent — enter your PIN on your phone to complete the repayment.", isError: false });
+      }
       closeRepay();
       loadData();
     } catch (err) {
@@ -1339,7 +1359,7 @@ export default function LoansPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
           <div className="w-full max-w-sm space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-obsidian-border dark:bg-obsidian-card">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-obsidian-border">
-              <h3 className="text-base font-black text-slate-900 dark:text-mist">Repay via M-Pesa</h3>
+              <h3 className="text-base font-black text-slate-900 dark:text-mist">Repay loan</h3>
               <button onClick={closeRepay} className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-obsidian-raised">
                 <X size={18} />
               </button>
@@ -1355,22 +1375,72 @@ export default function LoansPage() {
                   className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 px-4 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 dark:text-mist-muted">M-Pesa Phone Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 0712345678"
-                  value={repayPhone}
-                  onChange={(e) => setRepayPhone(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 px-4 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
-                />
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { key: "mpesa", label: "M-Pesa" },
+                  { key: "wallet", label: "Wallet" },
+                ].map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => setRepayMethod(m.key)}
+                    className={`rounded-2xl border py-2.5 text-xs font-black transition ${
+                      repayMethod === m.key
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                        : "border-slate-200 text-slate-500 hover:border-slate-300 dark:border-obsidian-border dark:text-mist-muted"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
+              {repayMethod === "mpesa" ? (
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 dark:text-mist-muted">M-Pesa Phone Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 0712345678"
+                    value={repayPhone}
+                    onChange={(e) => setRepayPhone(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 px-4 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="rounded-2xl bg-slate-50 px-4 py-2.5 text-xs dark:bg-obsidian-raised">
+                    <span className="text-slate-500 dark:text-mist-muted">Wallet balance: </span>
+                    <span className="font-black text-slate-900 dark:text-mist">
+                      {memberWallet ? money(memberWallet.member_wallet?.available_balance) : "…"}
+                    </span>
+                  </div>
+                  {memberWallet && memberWallet.member_wallet?.pin_set === false && (
+                    <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                      You haven't set a wallet PIN yet — set one from your Wallet page first.
+                    </p>
+                  )}
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700 dark:text-mist-muted">Wallet PIN</label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={6}
+                      placeholder="Enter wallet PIN"
+                      value={repayPin}
+                      onChange={(e) => setRepayPin(e.target.value.replace(/\D/g, ""))}
+                      className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 px-4 text-xs font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
+                    />
+                  </div>
+                </div>
+              )}
               <button
                 type="submit"
-                disabled={repaying}
+                disabled={repaying || (repayMethod === "wallet" && memberWallet?.member_wallet?.pin_set === false)}
                 className="w-full rounded-2xl bg-emerald-500 px-5 py-2.5 text-xs font-black text-slate-950 shadow-xl hover:bg-emerald-400 transition disabled:opacity-50"
               >
-                {repaying ? "Sending STK push…" : "Send M-Pesa prompt"}
+                {repaying
+                  ? repayMethod === "wallet" ? "Paying…" : "Sending STK push…"
+                  : repayMethod === "wallet" ? "Pay from wallet" : "Send M-Pesa prompt"}
               </button>
             </form>
           </div>

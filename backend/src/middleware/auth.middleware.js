@@ -55,6 +55,20 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    // 3b. IMPERSONATION TOKENS — read-only "view as user" sessions issued to
+    // admins. GET/HEAD only; every mutation is refused at the auth layer so
+    // no route can accidentally write as the member.
+    if (decoded.purpose === 'impersonation') {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return res.status(403).json({
+          success: false,
+          code: 'IMPERSONATION_READ_ONLY',
+          message: 'View-as-user mode is read-only. Exit it to make changes.',
+        });
+      }
+      req.impersonation = { adminUserId: decoded.impersonatedBy, readOnly: true };
+    }
+
     if (!decoded || !decoded.id) {
       return res.status(401).json({
         success: false,

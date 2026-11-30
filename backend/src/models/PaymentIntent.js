@@ -17,9 +17,19 @@ const paymentIntentSchema = new mongoose.Schema(
       ref: 'ContributionPlan',
       default: null
     },
+    // Product type carried from PaymentContext (contribution, savings, mgr,
+    // wallet_topup, ...). Callbacks read intent.type to rebuild the
+    // productType on the emitted payment event - without this field Mongoose
+    // strict mode silently dropped it and every callback-defaulted product
+    // routed as "contribution".
+    type: {
+      type: String,
+      default: null,
+      index: true
+    },
     owner_type: {
       type: String,
-      enum: ['Chama', 'ContributionGroup', 'Business'],
+      enum: ['Chama', 'ContributionGroup', 'Business', 'MemberWallet'],
       required: true,
       index: true
     },
@@ -30,7 +40,7 @@ const paymentIntentSchema = new mongoose.Schema(
     },
     participant_type: {
       type: String,
-      enum: ['ChamaMembership', 'ContributionGroupMember', 'ContributionDonor'],
+      enum: ['ChamaMembership', 'ContributionGroupMember', 'ContributionDonor', 'User'],
       required: true
     },
     participant_id: {
@@ -82,7 +92,7 @@ const paymentIntentSchema = new mongoose.Schema(
     },
     provider: {
       type: String,
-      enum: ['mpesa', 'stripe', 'paypal', 'bank', 'cash', 'other'],
+      enum: ['mpesa', 'mpesa_c2b', 'stripe', 'paypal', 'bank', 'cash', 'paystack', 'flutterwave', 'wallet', 'other'],
       required: true,
       default: 'mpesa'
     },

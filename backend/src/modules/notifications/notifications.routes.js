@@ -9,6 +9,8 @@ import {
   markAllNotificationsAsRead,
   markNotificationsReadByRoute,
   markNotificationAsArchived,
+  getAllNotifications,
+  deleteNotification,
   markActionCompleted,
   getNotificationById,
   getChamaNotificationStatistics,
@@ -23,6 +25,8 @@ import {
   resetPreferencesToDefaults,
   enablePushNotifications,
   disablePushNotifications,
+  registerDevice,
+  unregisterDevice,
   getConfirmationTemplate,
   getToastTemplate,
   initializeNotificationSystem,
@@ -53,6 +57,13 @@ const router = express.Router();
  * Get unread notifications for current user
  */
 router.get('/unread', protect, getUnreadNotifications);
+
+/**
+ * GET /api/v1/notifications/all
+ * Every notification for this member — read and unread, minus archived.
+ * Registered before /:notificationId so "all" isn't parsed as an id.
+ */
+router.get('/all', protect, getAllNotifications);
 
 /**
  * GET /api/v1/notifications/action-required
@@ -107,6 +118,12 @@ router.patch('/:notificationId/read', protect, markNotificationAsRead);
  * Mark notification as archived
  */
 router.patch('/:notificationId/archive', protect, markNotificationAsArchived);
+
+/**
+ * DELETE /api/v1/notifications/:notificationId
+ * Permanently remove a notification for this member
+ */
+router.delete('/:notificationId', protect, deleteNotification);
 
 /**
  * PATCH /api/v1/notifications/:notificationId/action
@@ -177,6 +194,18 @@ router.patch('/preferences/sms', protect, updateSMSSettings);
  * Reset preferences to defaults
  */
 router.post('/preferences/reset', protect, resetPreferencesToDefaults);
+
+/**
+ * POST /api/v1/notifications/devices
+ * Register an Expo push token (mobile app)
+ */
+router.post('/devices', protect, registerDevice);
+
+/**
+ * DELETE /api/v1/notifications/devices/:token
+ * Unregister a push token
+ */
+router.delete('/devices/:token', protect, unregisterDevice);
 
 /**
  * POST /api/v1/notifications/preferences/push/enable

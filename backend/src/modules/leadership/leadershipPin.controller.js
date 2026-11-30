@@ -114,6 +114,17 @@ export const requestPinResetController = async (req, res, next) => {
   }
 };
 
+// GET /api/v1/chamas/:chamaId/leadership/pending-counts
+export const getPendingCountsController = async (req, res, next) => {
+  try {
+    const data = await service.getPendingCounts({ chamaId: req.chama._id });
+
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // POST /api/v1/chamas/:chamaId/leadership/pin/reset/confirm
 export const confirmPinResetController = async (req, res, next) => {
   try {

@@ -1776,3 +1776,268 @@ export const updateContributionGroupMemberRole = async ({
   };
 
 };
+
+
+// ========================================
+// UPDATE MY CONTRIBUTION GROUP RSVP
+// ========================================
+//
+// Any active member can set their own
+// attendance response for the group's
+// main event:
+//
+// going | maybe | declined
+//
+// The RSVP is stored on the caller's own
+// ContributionGroupMember record so it
+// persists and is visible to organizers.
+//
+// ========================================
+
+export const updateMyContributionGroupRsvp = async ({
+
+  groupId,
+
+  actorUserId,
+
+  rsvpStatus
+
+}) => {
+
+  // ======================================
+  // 1. VALIDATE IDS
+  // ======================================
+
+  validateObjectId(
+
+    groupId,
+
+    'contribution group ID'
+
+  );
+
+
+  validateObjectId(
+
+    actorUserId,
+
+    'user ID'
+
+  );
+
+
+  // ======================================
+  // 2. VALIDATE RSVP STATUS
+  // ======================================
+
+  const allowedStatuses = [
+
+    'going',
+
+    'maybe',
+
+    'declined'
+
+  ];
+
+
+  if (
+
+    !allowedStatuses.includes(
+
+      rsvpStatus
+
+    )
+
+  ) {
+
+    throw new AppError(
+
+      'Invalid RSVP status. Allowed values: going, maybe, declined',
+
+      400
+
+    );
+
+  }
+
+
+  // ======================================
+  // 3. FIND GROUP
+  // ======================================
+
+  const group =
+
+    await ContributionGroup
+
+      .findById(
+
+        groupId
+
+      )
+
+      .select(
+
+        '_id name status'
+
+      )
+
+      .lean();
+
+
+  if (
+
+    !group
+
+  ) {
+
+    throw new AppError(
+
+      'Contribution group not found',
+
+      404
+
+    );
+
+  }
+
+
+  // ======================================
+  // 4. FIND CALLER'S ACTIVE MEMBERSHIP
+  // ======================================
+
+  const membership =
+
+    await ContributionGroupMember
+
+      .findOne({
+
+        user_id:
+
+          actorUserId,
+
+        contribution_group_id:
+
+          groupId,
+
+        status:
+
+          'active'
+
+      });
+
+
+  if (
+
+    !membership
+
+  ) {
+
+    throw new AppError(
+
+      'You are not an active member of this contribution group',
+
+      403
+
+    );
+
+  }
+
+
+  // ======================================
+  // 5. STORE BEFORE STATE
+  // ======================================
+
+  const previousStatus =
+
+    membership.rsvp_status || null;
+
+
+  // ======================================
+  // 6. UPDATE RSVP
+  // ======================================
+
+  membership.rsvp_status =
+
+    rsvpStatus;
+
+
+  await membership.save();
+
+
+  // ======================================
+  // 7. AUDIT
+  // ======================================
+
+  try {
+
+    await createAuditLog({
+
+      actorUserId,
+
+      scopeType:
+
+        'CONTRIBUTION_GROUP',
+
+      contributionGroupId:
+
+        group._id,
+
+      action:
+
+        AUDIT_ACTIONS.CONTRIBUTION_GROUP_RSVP_UPDATED,
+
+      resourceType:
+
+        'ContributionGroupMember',
+
+      resourceId:
+
+        membership._id,
+
+      before: {
+
+        rsvp_status:
+
+          previousStatus
+
+      },
+
+      after: {
+
+        rsvp_status:
+
+          membership.rsvp_status
+
+      }
+
+    });
+
+  } catch (error) {
+
+    console.error(
+
+      'RSVP updated but audit logging failed:',
+
+      error
+
+    );
+
+  }
+
+
+  // ======================================
+  // 8. RETURN RESULT
+  // ======================================
+
+  return {
+
+    membership,
+
+    previousStatus,
+
+    rsvpStatus
+
+  };
+
+};

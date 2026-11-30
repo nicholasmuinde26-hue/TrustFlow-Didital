@@ -10,6 +10,7 @@ import AdminLayout from "@/modules/admin/layouts/AdminLayout";
 import AdminDashboardPage from "@/modules/admin/pages/AdminDashboardPage";
 import AdminRequestsPage from "@/modules/admin/pages/AdminRequestsPage";
 import AdminChamaKycPage from "@/modules/admin/pages/AdminChamaKycPage";
+import AdminDisputesPage from "@/modules/admin/pages/AdminDisputesPage";
 import AdminSubAdminsPage from "@/modules/admin/pages/AdminSubAdminsPage";
 import AdminCreateEntityPage from "@/modules/admin/pages/AdminCreateEntityPage";
 import AdminDirectoryPage from "@/modules/admin/pages/AdminDirectoryPage";
@@ -18,6 +19,7 @@ import AdminPeoplePage from "@/modules/admin/pages/AdminPeoplePage";
 import AdminInquiriesPage from "@/modules/admin/pages/AdminInquiriesPage";
 import AdminActivityPage from "@/modules/admin/pages/AdminActivityPage";
 import SecurityCommandCenterPage from "@/modules/security/pages/SecurityCommandCenterPage";
+import SecurityOperationsPage from "@/modules/security/pages/SecurityOperationsPage";
 
 
 import PlatformLayout from "@/layouts/PlatformLayout";
@@ -63,6 +65,7 @@ import InvitationsPage from "@/modules/invitations/pages/InvitationsPage";
 // ======================================================
 
 import AccountSettingsPage from "@/modules/account/pages/AccountSettingsPage";
+import PersonalSpacePage from "@/modules/personal/pages/PersonalSpacePage";
 
 // ======================================================
 // Workspace Core
@@ -98,6 +101,8 @@ import BusinessMarketplacePage from "@/modules/business/pages/BusinessMarketplac
 // Marketplace administration stays in ChamaManager; public browsing lives on the standalone shop.
 import MarketplaceAdminConsole from "@/modules/admin/pages/MarketplaceAdminConsole";
 import AdminRevenuePage from "@/modules/admin/pages/AdminRevenuePage";
+import AdminBroadcastPage from "@/modules/admin/pages/AdminBroadcastPage";
+import AdminPlatformSettingsPage from "@/modules/admin/pages/AdminPlatformSettingsPage";
 import AdminSupportPage from "@/modules/admin/pages/AdminSupportPage";
 import AdminSupportChamaPage from "@/modules/admin/pages/AdminSupportChamaPage";
 import AdminSupportUserPage from "@/modules/admin/pages/AdminSupportUserPage";
@@ -300,6 +305,10 @@ const router = createBrowserRouter([
             path: "/account/settings",
             element: <AccountSettingsPage />,
           },
+          {
+            path: "/personal",
+            element: <PersonalSpacePage />,
+          },
 
           // Workspace Creation Pages
           {
@@ -341,12 +350,20 @@ const router = createBrowserRouter([
                 element: <SecurityCommandCenterPage />,
               },
               {
+                path: "security/operations",
+                element: <SecurityOperationsPage />,
+              },
+              {
                 path: "requests",
                 element: <AdminRequestsPage />,
               },
               {
                 path: "chama-kyc",
                 element: <AdminChamaKycPage />,
+              },
+              {
+                path: "disputes",
+                element: <AdminDisputesPage />,
               },
               {
                 path: "sub-admins",
@@ -393,6 +410,14 @@ const router = createBrowserRouter([
                   {
                     path: "revenue",
                     element: <AdminRevenuePage />,
+                  },
+                  {
+                    path: "broadcast",
+                    element: <AdminBroadcastPage />,
+                  },
+                  {
+                    path: "platform-settings",
+                    element: <AdminPlatformSettingsPage />,
                   },
                 ],
               },

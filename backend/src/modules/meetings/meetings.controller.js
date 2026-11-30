@@ -8,7 +8,13 @@ import Meeting from "./Meeting.model.js";
 import { notifyWorkspace, formatEventDate } from "../../services/workspaceNotify.js";
 import AppError from "../../utils/AppError.js";
 
-function toMeetingDTO(meeting) {
+function toMeetingDTO(meeting, userId) {
+  const rsvps = Array.isArray(meeting.rsvps) ? meeting.rsvps : [];
+  const going = rsvps.filter((r) => r.status === 'going').length;
+  const notGoing = rsvps.filter((r) => r.status === 'not_going').length;
+  const mine = userId
+    ? rsvps.find((r) => String(r.user_id?._id || r.user_id) === String(userId))
+    : null;
   return {
     id: meeting._id,
     title: meeting.title,
@@ -16,6 +22,10 @@ function toMeetingDTO(meeting) {
     link: meeting.link,
     createdAt: meeting.createdAt,
     createdBy: meeting.created_by?._id || meeting.created_by,
+    createdByName: meeting.created_by?.name || null,
+    going,
+    notGoing,
+    myRsvp: mine?.status || null,
   };
 }
 
@@ -31,7 +41,7 @@ async function getWorkspaceContext(workspaceId, userId) {
       status: "active",
     }).select("role");
     if (!membership) throw new AppError("You are not an active member of this workspace", 403);
-    return { workspaceType: "Chama", canManage: membership.role === "treasurer" };
+    return { workspaceType: "Chama", canManage: ["treasurer", "chairperson", "secretary"].includes(membership.role) };
   }
 
   if (await ContributionGroup.exists({ _id: workspaceId })) {
@@ -57,7 +67,54 @@ export async function listMeetings(req, res, next) {
     const meetings = await Meeting.find({ workspace_id: workspaceId, cancelled_at: null })
       .sort({ starts_at: 1 })
       .populate("created_by", "name");
-    res.json({ success: true, data: { meetings: meetings.map(toMeetingDTO) } });
+    res.json({ success: true, data: { meetings: meetings.map((m) => toMeetingDTO(m, req.user._id)) } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getMeeting(req, res, next) {
+  try {
+    const { workspaceId, meetingId } = req.params;
+    await getWorkspaceContext(workspaceId, req.user._id);
+    if (!mongoose.Types.ObjectId.isValid(meetingId)) throw new AppError("Invalid meeting ID", 400);
+    const meeting = await Meeting.findOne({
+      _id: meetingId,
+      workspace_id: workspaceId,
+      cancelled_at: null,
+    }).populate("created_by", "name");
+    if (!meeting) throw new AppError("Meeting not found", 404);
+    res.json({ success: true, data: { meeting: toMeetingDTO(meeting, req.user._id) } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function rsvpMeeting(req, res, next) {
+  try {
+    const { workspaceId, meetingId } = req.params;
+    await getWorkspaceContext(workspaceId, req.user._id);
+    if (!mongoose.Types.ObjectId.isValid(meetingId)) throw new AppError("Invalid meeting ID", 400);
+    const { status } = req.body || {};
+    if (!["going", "not_going"].includes(status)) {
+      throw new AppError("RSVP status must be 'going' or 'not_going'", 400);
+    }
+    const meeting = await Meeting.findOne({
+      _id: meetingId,
+      workspace_id: workspaceId,
+      cancelled_at: null,
+    });
+    if (!meeting) throw new AppError("Meeting not found", 404);
+
+    const existing = meeting.rsvps.findIndex(
+      (r) => String(r.user_id) === String(req.user._id)
+    );
+    const entry = { user_id: req.user._id, status, updated_at: new Date() };
+    if (existing >= 0) meeting.rsvps[existing] = entry;
+    else meeting.rsvps.push(entry);
+    await meeting.save();
+
+    res.json({ success: true, data: { meeting: toMeetingDTO(meeting, req.user._id) } });
   } catch (error) {
     next(error);
   }
@@ -120,7 +177,7 @@ export async function cancelMeeting(req, res, next) {
       entityType: "Meeting",
       entityId: meeting._id,
     });
-    res.json({ success: true, data: { meeting: toMeetingDTO(meeting) } });
+    res.json({ success: true, data: { meeting: toMeetingDTO(meeting, req.user._id) } });
   } catch (error) {
     next(error);
   }

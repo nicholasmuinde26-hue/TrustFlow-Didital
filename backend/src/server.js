@@ -18,7 +18,7 @@ import { startAssetNudgesJob } from "./jobs/assetNudges.job.js";
 import { startContributionCalendarJob } from "./jobs/contributionCalendar.job.js";
 import { startMgrRoundLifecycleJob } from "./jobs/mgrRoundLifecycle.job.js";
 import { ensureDefaultPlans } from "./modules/billing/index.js";
-import { startFinanceEngine } from "./modules/finance/index.js";
+import { startFinanceEngine, registerMemberWalletPaymentListeners } from "./modules/finance/index.js";
 
 // NEW: Payment Provider Bootstrap
 import { initializePaymentProviders } from "./payment/providers/provider.bootstrap.js";
@@ -106,6 +106,7 @@ async function startServer() {
         const paymentRegistry = initializePaymentProviders();
         console.log(` Registered Payment Providers: [${paymentRegistry.list().join(', ')}]`);
         startFinanceEngine();
+        registerMemberWalletPaymentListeners();
 
         // ============================================================
         // START BACKGROUND JOBS

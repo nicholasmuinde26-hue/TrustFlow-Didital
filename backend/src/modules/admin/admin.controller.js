@@ -81,6 +81,49 @@ export const getExecutiveOverviewController = async (req, res, next) => {
   }
 };
 
+export const broadcastNotificationController = async (req, res, next) => {
+  try {
+    const result = await AdminService.broadcastNotification(req.body || {}, req.user);
+    res.status(200).json({
+      success: true,
+      message: `Broadcast sent to ${result.recipients} member${result.recipients === 1 ? '' : 's'}`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateWorkspaceStatusController = async (req, res, next) => {
+  try {
+    const { type, id } = req.params;
+    const { status, reason } = req.body || {};
+    const result = await AdminService.updateWorkspaceStatus(type, id, { status, reason }, req.user);
+    res.status(200).json({
+      success: true,
+      message: `Workspace ${result.changed ? `set to ${status}` : 'already had that status'}`,
+      data: result.workspace,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateUserStatusController = async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    const { status, reason } = req.body || {};
+    const result = await AdminService.updateUserStatus(userId, { status, reason }, req.user);
+    res.status(200).json({
+      success: true,
+      message: `User account ${result.changed ? `set to ${status}` : 'already had that status'}`,
+      data: result.user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listUsersController = async (req, res, next) => {
   try {
     const { query, role, page, limit } = req.query;
@@ -327,3 +370,55 @@ export const configureChamaFeaturesController = async (req, res, next) => {
 export const listChamaKycController = async (req, res, next) => { try { res.json({ success: true, data: await listOrgKycForAdmin(req.query.status) }); } catch (error) { next(error); } };
 export const getChamaKycController = async (req, res, next) => { try { res.json({ success: true, data: await getOrgKycForAdmin(req.params.chamaId) }); } catch (error) { next(error); } };
 export const reviewChamaKycController = async (req, res, next) => { try { res.json({ success: true, data: await reviewOrgKyc(req.params.chamaId, req.user._id, req.body?.status, req.body?.reason) }); } catch (error) { next(error); } };
+
+// ========================================
+// PLATFORM SETTINGS & DATA EXPORT
+// ========================================
+
+export const getPlatformSettingsController = async (req, res, next) => {
+  try { res.json({ success: true, data: await AdminService.getPlatformSettingsForAdmin() }); } catch (error) { next(error); }
+};
+
+export const updatePlatformSettingsController = async (req, res, next) => {
+  try { res.json({ success: true, data: await AdminService.updatePlatformSettingsForAdmin(req.user, req.body || {}) }); } catch (error) { next(error); }
+};
+
+const sendCsv = (filename) => (csv) => (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.status(200).send(csv);
+};
+
+export const exportUsersCsvController = async (req, res, next) => {
+  try { await AdminService.exportUsersCsv().then(sendCsv(`chamamanager-users-${Date.now()}.csv`)(req, res)); } catch (error) { next(error); }
+};
+export const exportTransactionsCsvController = async (req, res, next) => {
+  try { await AdminService.exportTransactionsCsv().then(sendCsv(`chamamanager-transactions-${Date.now()}.csv`)(req, res)); } catch (error) { next(error); }
+};
+export const exportContributionsCsvController = async (req, res, next) => {
+  try { await AdminService.exportContributionsCsv().then(sendCsv(`chamamanager-contributions-${Date.now()}.csv`)(req, res)); } catch (error) { next(error); }
+};
+
+// ========================================
+// DISPUTE MEDIATION
+// ========================================
+
+export const listAdminDisputesController = async (req, res, next) => {
+  try {
+    const { status, chamaId, q, page, limit } = req.query;
+    res.json({ success: true, data: await AdminService.listAdminDisputes({ status, chamaId, q, page, limit }) });
+  } catch (error) { next(error); }
+};
+
+export const updateAdminDisputeController = async (req, res, next) => {
+  try {
+    const dispute = await AdminService.updateAdminDispute(req.user, req.params.disputeId, req.body || {});
+    res.json({ success: true, data: dispute });
+  } catch (error) { next(error); }
+};
+
+export const startImpersonationController = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await AdminService.startImpersonation(req.user, req.params.userId) });
+  } catch (error) { next(error); }
+};

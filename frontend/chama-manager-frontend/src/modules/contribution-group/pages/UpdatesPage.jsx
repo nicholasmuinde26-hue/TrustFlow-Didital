@@ -51,7 +51,7 @@ export default function UpdatesPage() {
     title: exp.title || exp.description || "Group Expense",
     category: exp.category || "General",
     amount: Number(exp.amount),
-    receiptName: exp.receipt_url ? exp.receipt_url.split("/").pop() : null,
+    receiptName: exp.receipt_url ? exp.receipt_url.split("/").pop() : (exp.receipt_name || null),
     date: new Date(exp.createdAt || Date.now()).toLocaleDateString(),
     approvedBy: exp.approved_by || null,
   }));

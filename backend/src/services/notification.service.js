@@ -1,5 +1,6 @@
 import Notification from '../models/Notification.js';
 import ChamaMembership from '../models/ChamaMembership.js';
+import ContributionGroupMember from '../models/ContributionGroupMember.js';
 import Chama from '../models/Chama.js';
 import { organizationLabel, organizationPlural, localizeOrganizationTerms } from '../utils/organizationTerminology.js';
 import User from '../models/User.js';
@@ -57,6 +58,40 @@ const PERSONAL_EVENTS = new Set([
 ]);
 const AUDIENCE_ROLES = new Set(['member', 'beneficiary', 'user']);
 
+// Group roles don't appear in ROLE_NOTIFICATION_RULES (which is keyed by
+// chama roles). Map them to the closest equivalent for delivery-rule lookup
+// only — the stored recipient_role keeps the real group role.
+const GROUP_ROLE_RULE_EQUIVALENT = {
+  organizer: 'chairperson',
+  co_organizer: 'treasurer'
+};
+
+/**
+ * Resolve a membership record across workspace types. `recipientMembershipId`
+ * may be a ChamaMembership, ContributionGroupMember, or BusinessStaff id —
+ * all are valid notification recipients. Returns a normalized shape:
+ * { _id, user_id, role, workspace_id, kind } or null.
+ */
+async function resolveMembershipRecord(membershipId) {
+  if (!membershipId) return null;
+  const chama = await ChamaMembership.findById(membershipId).lean();
+  if (chama) {
+    return { ...chama, workspace_id: chama.chama_id, kind: 'chama' };
+  }
+  const group = await ContributionGroupMember.findById(membershipId).lean();
+  if (group) {
+    return { ...group, workspace_id: group.contribution_group_id, kind: 'contribution-group' };
+  }
+  try {
+    const BusinessStaff = (await import('../models/BusinessStaff.js')).default;
+    const staff = await BusinessStaff.findById(membershipId).lean();
+    if (staff) {
+      return { ...staff, user_id: staff.user_id, workspace_id: staff.business_id, kind: 'business' };
+    }
+  } catch { /* BusinessStaff model optional in some deployments */ }
+  return null;
+}
+
 class NotificationService {
   /**
    * Create and send notification
@@ -84,8 +119,9 @@ class NotificationService {
     userAgent = null
   }) {
     try {
-      // Get recipient membership details
-      const membership = await ChamaMembership.findById(recipientMembershipId);
+      // Get recipient membership details — polymorphic across workspace
+      // types (chama, contribution group, business staff).
+      const membership = await resolveMembershipRecord(recipientMembershipId);
       if (!membership) {
         throw new Error('Recipient membership not found');
       }
@@ -138,7 +174,7 @@ class NotificationService {
 
       // Create notification
       const notification = new Notification({
-        chama_id: chamaId,
+        chama_id: chamaId || membership.workspace_id,
         recipient_membership_id: recipientMembershipId,
         recipient_user_id: membership.user_id,
         recipient_role: membership.role,
@@ -339,13 +375,13 @@ class NotificationService {
         : toastTemplate.message;
 
       // Toast notifications are ephemeral, so we create with minimal persistence
-      const membership = await ChamaMembership.findById(recipientMembershipId);
+      const membership = await resolveMembershipRecord(recipientMembershipId);
       if (!membership) {
         throw new Error('Recipient membership not found');
       }
 
       const notification = await Notification.create({
-        chama_id: membership.chama_id,
+        chama_id: membership.workspace_id || membership.chama_id,
         recipient_membership_id: recipientMembershipId,
         recipient_user_id: membership.user_id,
         recipient_role: membership.role,
@@ -509,11 +545,32 @@ class NotificationService {
   async sendPushNotification(notification, isPersistent = true) {
     if (!isPersistent) return;
     try {
-      await notification.updateDeliveryStatus('push', 'failed', {
-        reason: 'No push provider configured'
+      const { sendPushToUser } = await import('./notifications/expoPush.service.js');
+      const result = await sendPushToUser(notification.recipient_user_id, {
+        title: notification.title,
+        body: notification.message,
+        data: {
+          notificationId: String(notification._id || ''),
+          type: notification.notification_type,
+          actionUrl: notification.action_url || null,
+          // Lets the client route/switch to the workspace this notification
+          // belongs to instead of blindly opening the active workspace's inbox.
+          workspaceId: String(notification.chama_id || '')
+        }
       });
+
+      if (result.sent > 0) {
+        await notification.updateDeliveryStatus('push', 'delivered');
+      } else {
+        await notification.updateDeliveryStatus('push', 'failed', {
+          reason: result.failed > 0 ? 'No reachable devices' : 'No registered devices'
+        });
+      }
     } catch (error) {
       console.error('Push notification error:', error.message);
+      try {
+        await notification.updateDeliveryStatus('push', 'failed', { reason: error.message });
+      } catch { /* non-persistent notifications have no delivery log */ }
     }
   }
 
@@ -576,7 +633,8 @@ class NotificationService {
    */
   canRoleReceiveNotification(role, notificationType) {
     if (notificationType === 'CHAT_MESSAGE_RECEIVED') return true;
-    const roleRules = ROLE_NOTIFICATION_RULES[role];
+    const ruleRole = GROUP_ROLE_RULE_EQUIVALENT[role] || role;
+    const roleRules = ROLE_NOTIFICATION_RULES[ruleRole];
     if (!roleRules) return false;
 
     return roleRules.canReceive.includes(notificationType) && 
@@ -898,7 +956,7 @@ class NotificationService {
    */
   async getRoleForMembership(membershipId) {
     try {
-      const membership = await ChamaMembership.findById(membershipId);
+      const membership = await resolveMembershipRecord(membershipId);
       return membership ? membership.role : null;
     } catch (error) {
       console.error('Get role error:', error);

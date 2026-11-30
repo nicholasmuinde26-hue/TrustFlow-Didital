@@ -27,26 +27,17 @@ import { chatRegistration } from "@/modules/chat/index.js";
 import { meetingsRegistration } from "@/modules/meetings/index.js";
 import { pollsRegistration } from "@/modules/polls/index.js";
 
+// Canonical module -> route-prefix map lives in ChamaManager/shared so the
+// mobile app reads the same catalog instead of keeping a second copy.
+import SHARED_MODULE_ROUTES from "../../../../../../shared/moduleRoutes.json";
+
 const REGISTERED_WORKSPACE_PATHS = Object.fromEntries(
   [chatRegistration, meetingsRegistration, pollsRegistration, announcementsRegistration].map(({ key, workspacePaths }) => [key, workspacePaths])
 );
 
 export const MODULE_ROUTES = {
-  contributions: ["contributions", "finance/contributions", "finance/record-contribution", "chama-contributions"],
-  savings: ["finance/savings"],
-  savings_shareout: ["finance/savings-shareout"],
-  mgr: ["mgr"],
-  payouts: ["finance/payouts"],
-  withdrawals: ["finance/withdrawals"],
-  loans: ["loans"],
-  assets: ["assets"],
+  ...SHARED_MODULE_ROUTES,
   ...REGISTERED_WORKSPACE_PATHS,
-  trust: ["trust-score", "trust-timeline"],
-  officials: ["officials"],
-  disputes: ["disputes"],
-  burial_welfare: ["burial-chama-setup", "beneficiaries", "burial-cases", "member-statement"],
-  equipment_hire: ["equipment-hire"],
-  fundraising: ["fundraising"],
 };
 
 // Flattened + sorted once: longest prefix first.

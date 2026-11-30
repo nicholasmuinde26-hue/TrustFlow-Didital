@@ -40,7 +40,7 @@ const notificationSchema = new mongoose.Schema({
   
   recipient_role: {
     type: String,
-    enum: ['member', 'treasurer', 'secretary', 'auditor', 'chairperson', 'committee_member', 'patron'],
+    enum: ['member', 'treasurer', 'secretary', 'auditor', 'chairperson', 'committee_member', 'patron', 'organizer', 'co_organizer', 'manager', 'cashier', 'inventory', 'accountant', 'owner'],
     required: true,
     index: true
   },

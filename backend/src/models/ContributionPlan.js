@@ -1045,6 +1045,79 @@ const contributionPlanSchema =
         min:
           1
 
+      },
+
+
+      // ========================================
+      // LAST MATERIAL RULE CHANGE
+      // ========================================
+      //
+      // Set when leadership changes something members pay against
+      // (amount, who it applies to, per-member amounts, late penalty).
+      // Display name/colour edits do NOT count. Obligation amounts
+      // already reflect the change from the next open period onward -
+      // this marker lets member-facing views say "the rule changed on
+      // <date>" instead of silently showing a different number.
+      //
+      // ========================================
+
+      material_change: {
+
+        changed_at: { type: Date, default: null },
+
+        changed_by: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+          default: null
+        },
+
+        // Which rules moved, e.g. ['amount', 'late_penalty'].
+        fields: { type: [String], default: [] }
+
+      },
+
+
+      // ========================================
+      // PENDING RULE CHANGE (approval-gated)
+      // ========================================
+      //
+      // When leadership submits a sensitive rule change for approval,
+      // the proposed patch waits here until the ApprovalRequest reaches
+      // a decision. At most one pending change per plan.
+      //
+      // ========================================
+
+      pending_change: {
+
+        body: { type: mongoose.Schema.Types.Mixed, default: null },
+
+        requested_by_membership: {
+          type: mongoose.Schema.Types.ObjectId,
+          default: null
+        },
+
+        requested_by_user: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'User',
+          default: null
+        },
+
+        requested_at: { type: Date, default: null },
+
+        approval_request_id: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'ApprovalRequest',
+          default: null
+        },
+
+        status: {
+          type: String,
+          enum: ['pending', 'applied', 'rejected', 'cancelled', 'failed'],
+          default: 'pending'
+        },
+
+        error: { type: String, default: '', maxlength: 500 }
+
       }
 
     },

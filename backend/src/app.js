@@ -1,9 +1,13 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import env from "./config/env.js";
 import { globalLimiter } from "./middleware/rateLimit.middleware.js";
+import { maintenanceGuard } from "./services/platformSettings.service.js";
 
 // ============================================================================
 // ROUTES
@@ -36,6 +40,7 @@ import { chamaContributionRoutes } from "./modules/chama/index.js";
 import { contributionGroupRoutes } from "./modules/contributionGroups/index.js";
 import { publicGivingRoutes } from "./modules/publicGiving/index.js";
 import { contributionFundRoutes } from "./modules/contributionGroups/index.js";
+import { groupExpensesRoutes } from "./modules/contributionGroups/index.js";
 import { contributionGroupPlanRoutes } from "./modules/contributionPlan/index.js";
 import { contributionPlanRoutes } from "./modules/contributionPlan/index.js";
 import { financialYearRoutes } from "./modules/contributionPlan/index.js";
@@ -44,7 +49,7 @@ import { contributionCalendarRoutes } from "./modules/contributionPlan/index.js"
 import { billingRoutes } from "./modules/billing/index.js";
 import { billingAdminRoutes } from "./modules/billing/index.js";
 import { adminSupportRoutes } from "./modules/support/index.js";
-import { contributionPaymentRoutes } from "./modules/contributionPlan/index.js";
+import { contributionPaymentRoutes, obligationDisputeRoutes } from "./modules/contributionPlan/index.js";
 import mpesaRoutes from "./payment/providers/mpesa/mpesa.routes.js";
 import { mpesaC2bRoutes } from "./modules/mpesaC2b/index.js";
 
@@ -231,6 +236,9 @@ app.get("/api/v1/health", (req, res) => {
     });
 });
 
+// Platform maintenance mode: blocks member traffic while admins stay reachable.
+app.use("/api/v1", maintenanceGuard);
+
 // ============================================================================
 // AUTHENTICATION
 // ============================================================================
@@ -274,6 +282,11 @@ app.use(
     inquiryRoutes
 );
 
+// Personal Space — individual financial tracking (goals, entries,
+// obligations). User-owned records, isolated from all workspaces.
+import personalRoutes from "./modules/personal/personal.routes.js";
+app.use("/api/v1/personal", personalRoutes);
+
 // ============================================================================
 // WORKSPACE REQUESTS
 // ============================================================================
@@ -293,6 +306,7 @@ app.use(
     workspaceRoutes
 );
 app.use("/api/v1/workspaces", fineRoutes);
+app.use("/api/v1/workspaces", obligationDisputeRoutes);
 
 // ============================================================================
 // CHAMAS
@@ -390,6 +404,11 @@ app.use(
     contributionFundRoutes
 );
 
+app.use(
+    "/api/v1/contribution-groups",
+    groupExpensesRoutes
+);
+
 // ============================================================================
 // CONTRIBUTION GROUP PLANS
 // ============================================================================
@@ -425,6 +444,14 @@ app.use(
 app.use(
     "/api/v1/mpesa/c2b",
     mpesaC2bRoutes
+);
+
+// Card payments via Paystack — webhook only; initiation goes through
+// PaymentService → providerRegistry like every other provider.
+import paystackWebhookRoutes from "./modules/payments/paystack.routes.js";
+app.use(
+    "/api/v1/payments/paystack",
+    paystackWebhookRoutes
 );
 
 app.use(
@@ -603,6 +630,48 @@ app.use("/api/v1/ussd", ussdRoutes);
 // Initialize notification event listeners
 notificationEventHandler.initializeEventListeners();
 registerPaymentNotificationHandler();
+
+// ============================================================================
+// STATIC FRONTENDS — one domain hosts all three SPAs:
+//   /            → chama-manager-frontend
+//   /giving/     → giving-web
+//   /marketplace/→ marketplace-web
+// Each app's vite build uses a matching `base` and router `basename`.
+// Mounts only exist when the dist folder is present, so API-only or dev
+// deployments are unaffected.
+// ============================================================================
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const webRoot = path.resolve(__dirname, "../..");
+
+const staticApps = [
+  { base: "/giving", dir: path.join(webRoot, "giving-web", "dist") },
+  { base: "/marketplace", dir: path.join(webRoot, "marketplace-web", "dist") },
+  { base: "", dir: path.join(webRoot, "frontend", "chama-manager-frontend", "dist") },
+];
+
+const spaIndexes = {};
+for (const spa of staticApps) {
+  if (!fs.existsSync(path.join(spa.dir, "index.html"))) continue;
+  spaIndexes[spa.base || "/"] = path.join(spa.dir, "index.html");
+  if (spa.base) app.use(spa.base, express.static(spa.dir));
+  else app.use(express.static(spa.dir));
+}
+
+// SPA fallbacks — client-side routes have no file on disk, so serve each
+// app's index.html. /api/* is excluded so unknown API routes still 404.
+app.use((req, res, next) => {
+  if (req.method !== "GET" && req.method !== "HEAD") return next();
+  if (req.path.startsWith("/api")) return next();
+  const index =
+    req.path === "/giving" || req.path.startsWith("/giving/")
+      ? spaIndexes["/giving"]
+      : req.path === "/marketplace" || req.path.startsWith("/marketplace/")
+        ? spaIndexes["/marketplace"]
+        : spaIndexes["/"];
+  if (!index) return next();
+  res.sendFile(index);
+});
 
 // ============================================================================
 // 404 HANDLER

@@ -25,6 +25,7 @@ import MobileBottomNav from "@/shared/components/layout/MobileBottomNav/MobileBo
 import SectionTabs from "@/shared/components/layout/SectionTabs/SectionTabs";
 import { useClearNotificationsOnVisit } from "@/modules/notifications/hooks/useNotifications";
 import { getLeadershipDeskItem } from '@/modules/workspaces/index.js';
+import ImpersonationBanner from "@/shared/components/ImpersonationBanner";
 
 
 export default function WorkspaceLayout() {
@@ -137,6 +138,7 @@ export default function WorkspaceLayout() {
 
       {/* Main Area */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <ImpersonationBanner />
         <div className="sticky top-0 z-30">
           <Topbar onMenuToggle={() => setSidebarOpen(true)} />
         </div>

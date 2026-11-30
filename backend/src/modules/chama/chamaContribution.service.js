@@ -13,6 +13,7 @@ import { accountingService } from "../finance/index.js";
 import approvalService from "../approval/index.js";
 import { accountCodeForContribution } from "../finance/index.js";
 import { PAYMENT_PROVIDER } from "../../payment/payment.constants.js";
+import { verifyMemberWalletPin } from "../finance/memberWallet.service.js";
 import { toDecimal } from "../../shared/decimal.js";
 import { creditMemberWallet } from "../finance/index.js";
 
@@ -290,10 +291,15 @@ export const rejectContribution = async ({ chamaId, contributionId, approverMemb
 // ---------------------------------------------------------
 // CHIP IN (any active member, free-form amount)
 // ---------------------------------------------------------
-export const contribute = async ({ chamaId, contributionId, membership, amount, phoneNumber }) => {
+export const contribute = async ({ chamaId, contributionId, membership, amount, phoneNumber, paymentMethod, walletPin }) => {
   const value = Number(amount);
   if (!Number.isFinite(value) || value <= 0) throw new AppError("Amount must be a positive number of KES", 400);
-  if (!phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
+
+  const isWalletRail = String(paymentMethod || "mpesa").toLowerCase() === "wallet";
+  if (!isWalletRail && !phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
+  // Wallet spends debit real prepaid balance - PIN verified here, before
+  // the payment payload is built, so it never reaches intent metadata.
+  if (isWalletRail) await verifyMemberWalletPin(membership.user_id, walletPin);
 
   const contribution = await ChamaContribution.findOne({ _id: contributionId, chama_id: chamaId });
   if (!contribution) throw new AppError("Contribution not found", 404);
@@ -311,9 +317,9 @@ export const contribute = async ({ chamaId, contributionId, membership, amount, 
     chamaId,
     participantId: membership._id,
     participantType: "ChamaMembership",
-    phoneNumber,
+    phoneNumber: isWalletRail ? null : phoneNumber,
     actorId: membership.user_id,
-    provider: PAYMENT_PROVIDER.MPESA,
+    provider: isWalletRail ? PAYMENT_PROVIDER.WALLET : PAYMENT_PROVIDER.MPESA,
     reference,
     displayReference: "CHAMA-CC",
     description: `Contribution to "${contribution.title}"`,
@@ -323,11 +329,22 @@ export const contribute = async ({ chamaId, contributionId, membership, amount, 
       chama_contribution_id: String(contribution._id),
       account_code: accountCode,
       contribution_title: contribution.title,
-      payment_method: "mpesa",
+      payment_method: isWalletRail ? "wallet" : "mpesa",
     },
   });
 
-  return { intent: { _id: result.paymentIntentId }, stk: result.providerResponse };
+  // Wallet settles synchronously inside initiate() (emitAsync is awaited),
+  // so the FinanceEngine has already posted the ledger and bumped
+  // collected_amount by the time we get here.
+  return {
+    intent: {
+      _id: result.paymentIntentId,
+      status: result.providerResponse?.immediate ? "completed" : "processing",
+    },
+    paymentIntentId: result.paymentIntentId,
+    reference: result.reference,
+    stk: result.providerResponse,
+  };
 };
 
 // Officials recording an already-settled cash chip-in on a member's behalf -

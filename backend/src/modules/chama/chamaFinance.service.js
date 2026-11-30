@@ -8,6 +8,7 @@ import ContributionObligation from "../../models/ContributionObligation.js";
 import PaymentIntent from "../../models/PaymentIntent.js";
 import MpesaAttempt from "../../models/MpesaAttempt.js";
 import ChamaMembership from "../../models/ChamaMembership.js";
+import MgrPolicy from "../../models/MgrPolicy.js";
 import MgrReminder from "../../models/MgrReminder.js";
 import paymentService from "../../payment/payment.service.js";
 
@@ -118,10 +119,12 @@ const getOrCreateObligation = async ({ plan, membership, amount, period, notes }
 // ---------------------------------------------------------
 // Initiate savings M-Pesa payment
 // ---------------------------------------------------------
-export const initiateSavingsDeposit = async ({ chama, membership, userId, amount, phoneNumber, idempotencyKey }) => {
+export const initiateSavingsDeposit = async ({ chama, membership, userId, amount, phoneNumber, idempotencyKey, provider = PAYMENT_PROVIDER.MPESA, callbackUrl = null, customerEmail = null }) => {
   const value = Number(amount);
   if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(value)) throw new AppError("Amount must be a positive whole number of KES", 400);
-  if (!phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
+  const useCard = String(provider).toLowerCase() === "paystack";
+  const useWallet = String(provider).toLowerCase() === "wallet";
+  if (!useCard && !useWallet && !phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
 
   const plan = await getOrCreateSavingsPlan({ chama, userId });
   const obligation = await getOrCreateObligation({ plan, membership, amount: Math.max(value, Number(plan.amount.toString())), period: periodFor("monthly"), notes: "Savings deposit" });
@@ -129,8 +132,6 @@ export const initiateSavingsDeposit = async ({ chama, membership, userId, amount
   const key = idempotencyKey || crypto.randomUUID();
   const displayRef = "CHAMA-SAVE".slice(0, 20);
   const uniqueRef = generateUniqueReference(displayRef);
-
-  console.log('[initiateSavingsDeposit] payload keys:', { key, displayRef, uniqueRef }); // DEBUG
 
   const payload = {
     amount: value,
@@ -141,9 +142,9 @@ export const initiateSavingsDeposit = async ({ chama, membership, userId, amount
     planId: plan._id,
     participantId: membership._id,
     participantType: "ChamaMembership",
-    phoneNumber,
+    phoneNumber: phoneNumber || null,
     actorId: userId,
-    provider: PAYMENT_PROVIDER.MPESA,
+    provider: useCard ? PAYMENT_PROVIDER.PAYSTACK : useWallet ? PAYMENT_PROVIDER.WALLET : PAYMENT_PROVIDER.MPESA,
     reference: uniqueRef,
     displayReference: displayRef,
     display_reference: displayRef, // FIX: send both
@@ -153,26 +154,34 @@ export const initiateSavingsDeposit = async ({ chama, membership, userId, amount
     metadata: {
       productType: 'savings',
       chamaId: chama._id,
-      obligationId: obligation._id
+      obligationId: obligation._id,
+      callbackUrl: callbackUrl || undefined,
+      customerEmail: customerEmail || undefined,
     }
   };
 
-  // Delegate to PaymentService. It creates Intent + Payment + STK
+  // Delegate to PaymentService. It creates Intent + Payment + STK / Paystack link
   const result = await paymentService.initiate(payload);
 
-  // Still create MpesaAttempt for tracking
-  await MpesaAttempt.create({
-    obligation_id: obligation._id, 
-    payment_intent_id: result.paymentIntentId, 
-    amount: value, 
-    phone_number: result.phoneNumber,
-    initiated_by: userId, 
-    checkout_request_id: result.checkoutRequestId,
-  });
+  // Card deposits settle via the Paystack webhook and wallet spends settle
+  // synchronously - neither produces an MpesaAttempt to track.
+  if (!useCard && !useWallet) {
+    await MpesaAttempt.create({
+      obligation_id: obligation._id,
+      payment_intent_id: result.paymentIntentId,
+      amount: value,
+      phone_number: result.phoneNumber,
+      initiated_by: userId,
+      checkout_request_id: result.checkoutRequestId,
+    });
+  }
 
-  return { 
-    intent: { _id: result.paymentIntentId, status: PAYMENT_STATUS.PROCESSING },
-    stk: result.providerResponse 
+  return {
+    intent: { _id: result.paymentIntentId, status: result.providerResponse?.immediate ? PAYMENT_STATUS.COMPLETED : PAYMENT_STATUS.PROCESSING },
+    stk: useCard || useWallet ? null : result.providerResponse,
+    authorizationUrl: result.providerResponse?.authorizationUrl || null,
+    reference: result.reference || uniqueRef,
+    reused: Boolean(result.reused),
   };
 };
 
@@ -286,8 +295,35 @@ export const reconcileSavingsIntent = async ({ intentId, chamaId }) => {
   return PaymentIntent.findById(intent._id);
 };
 
+// ---------------------------------------------------------
+// LEGACY MGR GUARD
+// ---------------------------------------------------------
+// The governed MGR workflow (modules/mgr: MgrPolicy + MgrRound + approvals)
+// creates its ContributionPlan with the SAME contribution_type
+// ('merry_go_round') this legacy code searches for. If a governed chama ever
+// hits these legacy routes/functions, ensureMgrRounds() would generate a
+// SECOND set of period obligations (mgr_round_id: null) alongside the real
+// round obligations - double dues - and upsertMgrSettings() would overwrite
+// the governed plan's amount/frequency in place. Both workflows must never
+// run on the same chama, so every legacy entry point bails when ANY MgrPolicy
+// document exists for the chama (draft counts too: activating it later would
+// collide with obligations this code already created).
+const hasMgrPolicy = (chamaId) => MgrPolicy.exists({ chama_id: chamaId });
+
+const assertNoMgrPolicy = async (chamaId) => {
+  if (await hasMgrPolicy(chamaId)) {
+    throw new AppError(
+      "This chama's merry-go-round is managed by the MGR policy workflow. Use the MGR page instead.",
+      409
+    );
+  }
+};
+
+// ---------------------------------------------------------
 // MGR functions unchanged...
+// ---------------------------------------------------------
 export const upsertMgrSettings = async ({ chama, userId, amount, frequency, payoutInterval, payoutIntervalDays }) => {
+  await assertNoMgrPolicy(chama._id);
   const validIntervals = ["weekly", "monthly", "quarterly", "yearly", "custom"];
   if (!validIntervals.includes(payoutInterval)) throw new AppError("Invalid payout interval", 400);
   if (payoutInterval === "custom" && (!Number.isInteger(Number(payoutIntervalDays)) || Number(payoutIntervalDays) < 1)) throw new AppError("Custom payout interval requires payoutIntervalDays", 400);
@@ -301,6 +337,14 @@ export const upsertMgrSettings = async ({ chama, userId, amount, frequency, payo
 };
 
 export const ensureMgrRounds = async (plan) => {
+  // Defensive: never generate legacy period obligations on a governed MGR
+  // plan - see the LEGACY MGR GUARD note above.
+  if (await hasMgrPolicy(plan.owner_id)) {
+    throw new AppError(
+      "This chama's merry-go-round is managed by the MGR policy workflow.",
+      409
+    );
+  }
   const now = new Date();
   const periods = periodsSinceStart(plan, now);
   const members = await activeMembers(plan.owner_id);
@@ -333,6 +377,7 @@ export const ensureMgrRounds = async (plan) => {
 export const ensureMgrRound = ensureMgrRounds;
 
 export const getMgrOverview = async (chamaId) => {
+  await assertNoMgrPolicy(chamaId);
   const plan = await ContributionPlan.findOne({
     owner_type: "Chama",
     owner_id: chamaId,
@@ -514,6 +559,7 @@ export const getMgrOverview = async (chamaId) => {
 };
 
 export const recordMgrReminder = async ({ chamaId, obligationId, channel, userId, message }) => {
+  await assertNoMgrPolicy(chamaId);
   if (!["sms", "whatsapp"].includes(channel)) throw new AppError("Reminder channel must be sms or whatsapp", 400);
   const obligation = await ContributionObligation.findOne({ _id: obligationId, owner_type: "Chama", owner_id: chamaId });
   if (!obligation) throw new AppError("MGR contribution obligation not found", 404);
@@ -531,6 +577,7 @@ export const recordMgrReminder = async ({ chamaId, obligationId, channel, userId
 // synchronously), so the ledger and the obligation update together.
 // ---------------------------------------------------------
 export const markMgrObligationPaid = async ({ chamaId, memberId, userId }) => {
+  await assertNoMgrPolicy(chamaId);
   const plan = await ContributionPlan.findOne({ owner_type: "Chama", owner_id: chamaId, contribution_type: "merry_go_round", status: "active" });
   if (!plan) throw new AppError("Merry-Go-Round is not set up for this chama", 404);
 
@@ -589,6 +636,10 @@ export const markMgrObligationPaid = async ({ chamaId, memberId, userId }) => {
 };
 
 export const maybeCreateMgrPayoutForChama = async (chamaId, userId) => {
+  // The engine only calls this when no ACTIVE MgrPolicy exists, but a
+  // completed/cancelled policy leaves its ContributionPlan behind - bail on
+  // ANY policy so legacy payout logic never touches a governed plan.
+  if (await hasMgrPolicy(chamaId)) return null;
   const plan = await ContributionPlan.findOne({ owner_type: "Chama", owner_id: chamaId, contribution_type: "merry_go_round", status: "active" });
   if (!plan) return null;
   const { period, members } = await ensureMgrRounds(plan);

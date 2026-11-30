@@ -8,6 +8,8 @@ import {
   getMemberCalendar,
   createScheduledPlan,
   runCalendarForChama,
+  previewPlanObligations,
+  proposePlanChange,
 } from './contributioncalendar.service.js';
 
 // ========================================
@@ -113,7 +115,53 @@ export const runNow = async (req, res, next) => {
   }
 };
 
-export default { overview, planGrid, myCalendar, createPlan, runNow };
+/**
+ * POST /chamas/:chamaId/contribution-calendar/plans/:planId/preview
+ *
+ * What the schedule would bill - per member, per opened period - optionally
+ * with a hypothetical patch { amount, applies_to, member_amount_overrides }
+ * so leadership can see the effect of a change BEFORE saving it. Read-only.
+ */
+export const previewPlan = async (req, res, next) => {
+  try {
+    const preview = await previewPlanObligations({
+      chamaId: req.chama._id,
+      planId: req.params.planId,
+      body: req.body || {},
+    });
+    return res.json({ success: true, data: preview });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /chamas/:chamaId/contribution-calendar/plans/:planId/change-request
+ *
+ * Send a sensitive rule change (amount, audience, penalties, schedule)
+ * for officer sign-off instead of applying it immediately. The patch is
+ * stored on plan.pending_change and applied by the approval workflow.
+ */
+export const requestPlanChange = async (req, res, next) => {
+  try {
+    if (!req.membership?._id) throw new AppError('Chama membership context is required.', 400);
+    const { plan, approvalRequest, fields } = await proposePlanChange({
+      chamaId: req.chama._id,
+      planId: req.params.planId,
+      actorMembership: req.membership,
+      body: req.body || {},
+    });
+    return res.status(201).json({
+      success: true,
+      message: 'Rule change sent for approval.',
+      data: { plan, approvalRequest, fields },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export default { overview, planGrid, myCalendar, createPlan, runNow, previewPlan, requestPlanChange };
 // ========================================
 // TEMPLATES + LIFECYCLE
 // ========================================

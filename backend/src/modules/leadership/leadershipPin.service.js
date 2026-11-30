@@ -3,7 +3,10 @@ import { otpMatches } from '../auth/index.js';
 import bcrypt from 'bcryptjs';
 
 import ChamaMembership from '../../models/ChamaMembership.js';
+import ChamaLoan from '../../models/ChamaLoan.js';
+import MemberExitRequest from '../../models/MemberExitRequest.js';
 import User from '../../models/User.js';
+import Withdrawal from '../../models/Withdrawal.js';
 import AppError from '../../utils/AppError.js';
 import { createAuditLog } from '../../services/audit.service.js';
 import { sendOtp } from '../auth/index.js';
@@ -595,6 +598,25 @@ export const confirmPinReset = async ({ membership, chamaId, userId, otpCode, ne
   });
 };
 
+// One-shot badge counts for the desk home screen — everything an
+// official could be asked to decide, in a single cheap round-trip.
+// Kept role-gated (not session-gated) like the rest of the desk's
+// read endpoints; the PIN session guards the desk client-side.
+export const getPendingCounts = async ({ chamaId }) => {
+  const [join_requests, withdrawals, loans, exits] = await Promise.all([
+    ChamaMembership.countDocuments({ chama_id: chamaId, status: 'pending' }),
+    // 'approved' still needs a treasurer to disburse — it stays on the desk.
+    Withdrawal.countDocuments({ chama_id: chamaId, status: { $in: ['pending', 'approved'] } }),
+    ChamaLoan.countDocuments({
+      chama_id: chamaId,
+      status: { $in: ['submitted', 'pending_approval', 'disbursement_pending'] }
+    }),
+    MemberExitRequest.countDocuments({ chama_id: chamaId, status: 'pending_approval' })
+  ]);
+
+  return { join_requests, withdrawals, loans, exits };
+};
+
 export default {
   getPinStatus,
   setPin,
@@ -602,5 +624,6 @@ export default {
   unlockDesk,
   stepUp,
   requestPinReset,
-  confirmPinReset
+  confirmPinReset,
+  getPendingCounts
 };

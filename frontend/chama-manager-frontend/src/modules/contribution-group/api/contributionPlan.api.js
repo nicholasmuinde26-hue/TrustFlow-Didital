@@ -99,6 +99,37 @@ const contributionPlanApi = {
   runCalendarNow(chamaId) {
     return api.post(`/chamas/${chamaId}/contribution-calendar/run`);
   },
+
+  /** Member: aggregated "what I owe" across every plan (bucketed dues). */
+  getMyOwed(chamaId) {
+    return api.get(`/chamas/${chamaId}/contribution-calendar/me/owed`);
+  },
+
+  /** Treasurer: assessed vs collected reconciliation for a window. */
+  getObligationsReport(chamaId, params = {}) {
+    return api.get(`/chamas/${chamaId}/contribution-calendar/report`, { params });
+  },
+
+  /** Treasurer dry-run: who will owe what under the current or a proposed rule. */
+  previewPlan(chamaId, planId, payload = {}) {
+    return api.post(`/chamas/${chamaId}/contribution-calendar/plans/${planId}/preview`, payload);
+  },
+
+  /** Treasurer: send a sensitive rule change for officer sign-off. */
+  requestPlanChange(chamaId, planId, payload) {
+    return api.post(`/chamas/${chamaId}/contribution-calendar/plans/${planId}/change-request`, payload);
+  },
+
+  // ── Obligation disputes (workspace-scoped routes) ─────────
+  listObligationDisputes(chamaId, params = {}) {
+    return api.get(`/workspaces/${chamaId}/disputes`, { params });
+  },
+  raiseObligationDispute(chamaId, obligationId, payload) {
+    return api.post(`/workspaces/${chamaId}/obligations/${obligationId}/disputes`, payload);
+  },
+  resolveObligationDispute(chamaId, disputeId, payload) {
+    return api.post(`/workspaces/${chamaId}/disputes/${disputeId}/resolve`, payload);
+  },
 };
 
 export default contributionPlanApi;

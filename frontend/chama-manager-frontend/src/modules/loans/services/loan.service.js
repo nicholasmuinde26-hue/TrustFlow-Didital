@@ -2,10 +2,14 @@ import loansApi from '../api/loans.api';
 
 const data = async (request) => (await request).data.data;
 const loanService = {
-  getDashboard: async (chamaId) => {
+  getDashboard: async (chamaId, { includePortfolio = false } = {}) => {
     const [summary, loans] = await Promise.all([data(loansApi.summary(chamaId)), data(loansApi.mine(chamaId))]);
     let portfolio = null;
-    try { portfolio = await data(loansApi.portfolio(chamaId)); } catch { /* portfolio is official-only */ }
+    // /loans/portfolio is officials-only — members get a 403, so only
+    // fetch it when the caller is allowed to see the loan book.
+    if (includePortfolio) {
+      try { portfolio = await data(loansApi.portfolio(chamaId)); } catch { /* portfolio is official-only */ }
+    }
     return { summary, loans: loans || [], portfolio };
   },
   getPolicy: (chamaId) => data(loansApi.policy(chamaId)),
@@ -19,5 +23,6 @@ const loanService = {
   initiateDisbursement: (chamaId, loanId) => data(loansApi.disburse(chamaId, loanId)),
   confirmDisbursement: (chamaId, loanId, payload) => data(loansApi.confirmDisbursement(chamaId, loanId, payload)),
   startMpesaRepayment: (chamaId, loanId, payload) => data(loansApi.payByMpesa(chamaId, loanId, payload)),
+  repayWithWallet: (chamaId, loanId, payload) => data(loansApi.payByWallet(chamaId, loanId, payload)),
 };
 export default loanService;

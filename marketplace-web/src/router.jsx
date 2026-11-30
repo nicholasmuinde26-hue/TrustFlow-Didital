@@ -25,7 +25,7 @@ const router = createBrowserRouter([
   { path: "/:category/listings/:slug", element: <MarketplaceListingDetailPage /> },
   { path: "/:categorySlug", element: <MarketplaceCategoryPage /> },
   { path: "*", element: <Navigate to="/retail" replace /> },
-]);
+], { basename: import.meta.env.DEV ? '/' : '/marketplace' });
 
 import { useLocation, useParams } from "react-router-dom";
 

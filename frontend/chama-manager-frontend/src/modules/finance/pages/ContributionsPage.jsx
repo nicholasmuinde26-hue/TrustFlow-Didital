@@ -13,7 +13,7 @@ import useWorkspacePermissions from "@/modules/finance/hooks/useworkspacepermiss
 import financeService from "@/modules/finance/services/finance.service";
 import api from "@/app/services/api";
 import { cadenceLabel } from "@/modules/finance/components/MoneyHub";
-import { Card, Avatar } from "@/modules/finance/components/FinanceUi";
+import { Card, Avatar, MoneyPageHeader } from "@/modules/finance/components/FinanceUi";
 import Spinner from "@/shared/components/ui/Spinner";
 import useWorkspace from "@/app/hooks/useWorkspace";
 import { useSocket } from "@/app/providers/SocketProvider";
@@ -369,12 +369,10 @@ export default function ContributionsPage() {
   if (!canSeeAll) {
     return (
       <div className="space-y-6 pb-12">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-mist sm:text-3xl">My contributions</h1>
-          <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-mist-muted">
-            What you owe, what you have paid, and a Pay button for your own contributions.
-          </p>
-        </div>
+        <MoneyPageHeader
+          title="My contributions"
+          subtitle="What you owe, what you have paid, and a Pay button for your own contributions."
+        />
         <MyContributions chamaId={workspaceId} base={base} />
       </div>
     );
@@ -385,33 +383,35 @@ export default function ContributionsPage() {
   return (
     <div className="space-y-5 pb-14 tabular-nums text-slate-900 dark:text-mist">
       {/* ================= header ================= */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">{isBurialChama ? "Welfare contributions" : "Contributions"}</h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-slate-500 dark:text-mist-muted">
+      <MoneyPageHeader
+        title={isBurialChama ? "Welfare contributions" : "Contributions"}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{isBurialChama ? `${cycle.name} welfare cycle` : `${cycle.name} cycle`}</span>
             <span className="inline-flex items-center gap-1.5">
               <span className={`h-1.5 w-1.5 rounded-full ${socket?.connected ? "bg-emerald-500" : "bg-amber-500"}`} />
               {socket?.connected ? "Live" : "Refreshing every 15s"}{synced != null && ` · synced ${synced}s ago`}
             </span>
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canOpenDesk && (
-            <Link to={isBurialChama ? `${base}/burial-chama-setup` : `${base}/leadership?tab=contributions`} className={btnGhost}><Layers size={14} /> {isBurialChama ? "Welfare setup" : "Contribution plans"}</Link>
-          )}
-          <button onClick={() => exportMembers()} className={btnGhost}><Download size={14} /> Export</button>
-          {canRecordForOthers && (
-            <>
-              <button onClick={() => setImportOpen(true)} className={btnGhost}><Upload size={14} /> Import CSV</button>
-              <button onClick={() => setStkOpen(true)} className={btnGhost}><Smartphone size={14} /> STK push</button>
-              <Link to={`${base}/finance/record-contribution${activePlans[0] ? `?plan=${planId(activePlans[0])}` : ""}`} className={btnPrimary}>
-                <Plus size={14} /> {isBurialChama ? "Record welfare payment" : "Record payment"}
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
+          </span>
+        }
+        actions={
+          <>
+            {canOpenDesk && (
+              <Link to={isBurialChama ? `${base}/burial-chama-setup` : `${base}/leadership?tab=contributions`} className={btnGhost}><Layers size={14} /> {isBurialChama ? "Welfare setup" : "Contribution plans"}</Link>
+            )}
+            <button onClick={() => exportMembers()} className={btnGhost}><Download size={14} /> Export</button>
+            {canRecordForOthers && (
+              <>
+                <button onClick={() => setImportOpen(true)} className={btnGhost}><Upload size={14} /> Import CSV</button>
+                <button onClick={() => setStkOpen(true)} className={btnGhost}><Smartphone size={14} /> STK push</button>
+                <Link to={`${base}/finance/record-contribution${activePlans[0] ? `?plan=${planId(activePlans[0])}` : ""}`} className={btnPrimary}>
+                  <Plus size={14} /> {isBurialChama ? "Record welfare payment" : "Record payment"}
+                </Link>
+              </>
+            )}
+          </>
+        }
+      />
 
       {!online && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-deep-text/40 dark:bg-amber-deep-bg dark:text-amber-deep-text">

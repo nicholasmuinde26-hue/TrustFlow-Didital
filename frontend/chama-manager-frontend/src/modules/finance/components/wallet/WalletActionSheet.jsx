@@ -14,6 +14,7 @@ const CHIPS = { deposit: [100, 500, 1000, 2000], withdraw: [500, 1000, 2000] };
 export default function WalletActionSheet({ mode, workspaceId, available, onClose, onDone }) {
   const isDeposit = mode === "deposit";
   const [step, setStep] = useState("form"); // form | pin | processing | result
+  const [method, setMethod] = useState("mpesa"); // mpesa | card (deposit only)
   const [amount, setAmount] = useState("");
   const [phone, setPhone] = useState(() => readStored(PHONE_STORAGE_KEY));
   const [pin, setPin] = useState("");
@@ -24,6 +25,7 @@ export default function WalletActionSheet({ mode, workspaceId, available, onClos
 
   useEffect(() => () => { cancelled.current = true; }, []);
 
+  const isCard = isDeposit && method === "card";
   const value = Number(amount);
   const normalized = normalizePhone(phone);
 
@@ -31,10 +33,10 @@ export default function WalletActionSheet({ mode, workspaceId, available, onClos
     if (!amount) return "";
     if (!Number.isFinite(value) || value < 1) return "Enter at least KES 1.";
     if (!isDeposit && value > available) return `You can withdraw up to ${kes(available)}.`;
-    if (phone && !normalized) return "Enter a valid Safaricom number, e.g. 0712 345 678.";
+    if (!isCard && phone && !normalized) return "Enter a valid Safaricom number, e.g. 0712 345 678.";
     return "";
   })();
-  const canContinue = value >= 1 && !!normalized && !formError;
+  const canContinue = value >= 1 && (isCard || !!normalized) && !formError;
 
   const poll = async (entryId) => {
     for (let attempt = 0; attempt < POLL_TRIES; attempt += 1) {
@@ -64,11 +66,31 @@ export default function WalletActionSheet({ mode, workspaceId, available, onClos
     setBusy(true);
     setError("");
     try {
-      const payload = { amount: value, phoneNumber: normalized, pin };
+      const payload = {
+        amount: value,
+        phoneNumber: isCard ? undefined : normalized,
+        pin,
+        ...(isCard
+          ? {
+              provider: "paystack",
+              callbackUrl: `${window.location.origin}/workspace/${workspaceId}/finance/wallet`,
+            }
+          : {}),
+      };
       const response = isDeposit
         ? await financeService.depositMemberWallet(workspaceId, payload)
         : await financeService.withdrawMemberWallet(workspaceId, payload);
       writeStored(PHONE_STORAGE_KEY, phone);
+
+      // Card deposits hand off to Paystack's hosted checkout - the wallet is
+      // credited later by the charge.success webhook, so there's nothing to
+      // poll here. The callback_url brings the member back to this page.
+      const authorizationUrl = response?.data?.data?.authorizationUrl;
+      if (authorizationUrl) {
+        window.location.assign(authorizationUrl);
+        return;
+      }
+
       setStep("processing");
       setPin("");
       onDone?.();
@@ -118,17 +140,42 @@ export default function WalletActionSheet({ mode, workspaceId, available, onClos
             )}
           </div>
 
-          <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400">
-            {isDeposit ? "M-Pesa number to charge" : "M-Pesa number to receive"}
-            <input
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="0712 345 678"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              className="mt-1.5 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-base font-semibold normal-case tracking-normal text-slate-900 outline-none focus:border-emerald-500 dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
-            />
-          </label>
+          {isDeposit && (
+            <div className="flex rounded-2xl border border-slate-200 p-1 dark:border-obsidian-border">
+              {[
+                { id: "mpesa", label: "M-Pesa" },
+                { id: "card", label: "Card" },
+              ].map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setMethod(option.id)}
+                  className={`h-9 flex-1 rounded-xl text-xs font-extrabold transition ${
+                    method === option.id
+                      ? "bg-emerald-700 text-white"
+                      : "text-slate-500 hover:text-slate-800 dark:text-mist-muted dark:hover:text-mist"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!isCard && (
+            <label className="block text-[11px] font-bold uppercase tracking-widest text-slate-400">
+              {isDeposit ? "M-Pesa number to charge" : "M-Pesa number to receive"}
+              <input
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="0712 345 678"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-base font-semibold normal-case tracking-normal text-slate-900 outline-none focus:border-emerald-500 dark:border-obsidian-border dark:bg-obsidian-raised dark:text-mist"
+              />
+            </label>
+          )}
+          {isCard && <p className="text-center text-xs text-slate-500">You'll enter your card details on Paystack's secure page.</p>}
 
           {formError && <p className="text-center text-xs font-semibold text-red-600">{formError}</p>}
 
@@ -145,14 +192,16 @@ export default function WalletActionSheet({ mode, workspaceId, available, onClos
           </button>
           <div className="rounded-2xl bg-slate-50 p-4 text-center dark:bg-obsidian-raised">
             <p className="text-2xl font-black tabular-nums text-slate-900 dark:text-mist">{kes(value)}</p>
-            <p className="mt-1 text-xs text-slate-500">{isDeposit ? "from" : "to"} {normalized}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {isCard ? "by card" : isDeposit ? `from ${normalized}` : `to ${normalized}`}
+            </p>
           </div>
           <p className="text-center text-xs font-semibold text-slate-500">Enter your wallet PIN to confirm</p>
           <PinPad value={pin} onChange={setPin} onSubmit={submit} disabled={busy} />
           {error && <p role="alert" className="text-center text-xs font-semibold text-red-600">{error}</p>}
           <button type="button" disabled={pin.length < 4 || busy} onClick={submit} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 text-sm font-extrabold text-white transition hover:bg-emerald-800 disabled:opacity-40">
             {busy && <Loader2 size={16} className="animate-spin" />}
-            {isDeposit ? "Confirm and send M-Pesa prompt" : "Confirm withdrawal"}
+            {isCard ? "Continue to card payment" : isDeposit ? "Confirm and send M-Pesa prompt" : "Confirm withdrawal"}
           </button>
         </div>
       )}

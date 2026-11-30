@@ -3,6 +3,8 @@ import {
   createInquiryController,
   getWorkspaceInquiriesController,
   replyToInquiryController,
+  listMyInquiriesController,
+  getInquiryForUserController,
   listAllInquiriesController,
   getInquiryByIdController,
   updateInquiryStatusController,
@@ -17,8 +19,15 @@ const router = express.Router();
 // WORKSPACE-FACING ROUTES (CHAIRPERSON, OFFICIALS, MEMBERS)
 // ============================================================
 
-// Submit inquiry from a workspace
+// Submit inquiry (workspace-scoped when workspaceId is sent, otherwise a
+// platform/account-level inquiry — e.g. for users with no workspace yet)
 router.post('/', protect, createInquiryController);
+
+// All inquiries submitted by the signed-in user (any scope)
+router.get('/mine', protect, listMyInquiriesController);
+
+// Single inquiry — submitter only (admins may view any)
+router.get('/:inquiryId', protect, getInquiryForUserController);
 
 // Get inquiries for a specific workspace
 router.get('/workspace/:workspaceId', protect, getWorkspaceInquiriesController);

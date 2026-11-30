@@ -158,6 +158,8 @@ export const listDisputes = async ({
       status: d.status,
       raisedBy: viewerCanSeeAll ? d.raised_by_user_id?.name || 'A member' : 'You',
       resolutionNotes: d.resolution_notes,
+      platformReviewed: d.platform_reviewed || false,
+      platformNotes: viewerCanSeeAll ? (d.platform_notes || null) : null,
       createdAt: d.createdAt,
       resolvedAt: d.resolved_at,
     })),

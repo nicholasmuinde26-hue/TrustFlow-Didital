@@ -9,10 +9,34 @@ async function getActiveWorkspaceMembership(req) {
   const ChamaMembership = (await import('../models/ChamaMembership.js')).default;
   const query = { user_id: req.user._id, status: 'active' };
   // A workspace id is supplied by the app's active workspace context. Match
-  // membership to that exact chama so users with several memberships never
-  // receive another chama's notification feed or mark its items read.
+  // membership to that exact workspace so users with several memberships never
+  // receive another workspace's notification feed or mark its items read.
   if (req.query.workspaceId) query.chama_id = req.query.workspaceId;
-  return ChamaMembership.findOne(query);
+  const chamaMembership = await ChamaMembership.findOne(query);
+  if (chamaMembership) return chamaMembership;
+
+  // Contribution groups and business workspaces don't use ChamaMembership —
+  // resolve the caller's membership in the requested workspace directly.
+  const workspaceId = req.query.workspaceId;
+  if (workspaceId) {
+    const ContributionGroupMember = (await import('../models/ContributionGroupMember.js')).default;
+    const groupMembership = await ContributionGroupMember.findOne({
+      user_id: req.user._id,
+      contribution_group_id: workspaceId,
+      status: 'active',
+    });
+    if (groupMembership) return groupMembership;
+
+    const BusinessStaff = (await import('../models/BusinessStaff.js')).default;
+    const staff = await BusinessStaff.findOne({
+      business_id: workspaceId,
+      user_id: req.user._id,
+      status: 'active',
+    });
+    if (staff) return staff;
+  }
+
+  return null;
 }
 
 // ========================================

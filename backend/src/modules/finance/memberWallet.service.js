@@ -1,7 +1,11 @@
 import { alertUser } from "../../services/accountAlert.service.js";
 import mongoose from "mongoose";
 import MemberWallet, { MemberWalletEntry } from "../../models/MemberWallet.js";
+import User from "../../models/User.js";
 import mpesaService from "../../payment/providers/mpesa/mpesa.service.js";
+import paymentService from "../../payment/payment.service.js";
+import paymentEventBus from "../../payment/payment.event.bus.js";
+import { PAYMENT_EVENTS, PAYMENT_PROVIDER, PAYMENT_TYPE } from "../../payment/payment.constants.js";
 import AppError from "../../utils/AppError.js";
 import bcrypt from "bcryptjs";
 
@@ -51,7 +55,7 @@ export async function changeMemberWalletPin({ userId, currentPin, newPin }) {
   return { pin_set: true };
 }
 
-async function verifyMemberWalletPin(userId, pin) {
+export async function verifyMemberWalletPin(userId, pin) {
   const wallet = await MemberWallet.findOne({ user_id: userId }).select("+wallet_pin_hash +wallet_pin_failed_attempts +wallet_pin_locked_until");
   if (!wallet?.wallet_pin_hash) throw new AppError("Set your wallet PIN before using wallet transactions", 403);
   if (wallet.wallet_pin_locked_until && wallet.wallet_pin_locked_until > new Date()) throw new AppError("Too many incorrect wallet PIN attempts. Try again later.", 429);
@@ -109,12 +113,61 @@ export async function getMemberWallet(userId) {
   };
 }
 
-export async function initiateMemberWalletDeposit({ userId, amount, phoneNumber, pin }) {
+export async function initiateMemberWalletDeposit({ userId, amount, phoneNumber, pin, provider = "mpesa", callbackUrl = null }) {
   const value = Number(amount);
   if (!Number.isFinite(value) || value < 1) throw new AppError("Deposit must be at least KES 1", 400);
-  if (!phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
+  const method = String(provider || "mpesa").toLowerCase();
+  if (!["mpesa", "paystack"].includes(method)) throw new AppError("Unsupported deposit method", 400);
+  if (method === "mpesa" && !phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
   await verifyMemberWalletPin(userId, pin);
   await ensureWallet(userId);
+
+  // Card deposits go through the shared Payment Engine so the Paystack
+  // webhook (charge.success/failed) settles a PaymentIntent, which then
+  // reconciles the wallet entry via registerMemberWalletPaymentListeners().
+  if (method === "paystack") {
+    const entry = await MemberWalletEntry.create({ user_id: userId, type: "deposit", amount: decimal(value), status: "pending", phone_number: phoneNumber || null, created_by: userId });
+    const reference = `WALLET-${String(entry._id)}`;
+    entry.checkout_request_id = reference;
+    await entry.save();
+    const customerEmail = (await User.findById(userId).select("email").lean())?.email || null;
+    try {
+      const result = await paymentService.initiate({
+        amount: value,
+        currency: "KES",
+        type: PAYMENT_TYPE.WALLET_TOPUP,
+        provider: { name: PAYMENT_PROVIDER.PAYSTACK },
+        ownerType: "MemberWallet",
+        ownerId: userId,
+        participantType: "User",
+        participantId: userId,
+        actorId: userId,
+        phoneNumber: phoneNumber || null,
+        reference,
+        displayReference: `Wallet top-up ${reference}`,
+        idempotencyKey: `wallet-topup-${entry._id}`,
+        metadata: {
+          walletEntryId: String(entry._id),
+          productType: PAYMENT_TYPE.WALLET_TOPUP,
+          callbackUrl,
+          customerEmail,
+        },
+      });
+      return {
+        entry: entryView(entry),
+        authorizationUrl: result.providerResponse?.authorizationUrl || null,
+        paymentIntentId: result.paymentIntentId || null,
+        reference: result.reference || reference,
+        customerMessage: "Complete the card payment to fund your wallet.",
+      };
+    } catch (error) {
+      entry.status = "failed";
+      entry.failure_reason = error.message;
+      await entry.save();
+      throw error;
+    }
+  }
+
   const entry = await MemberWalletEntry.create({ user_id: userId, type: "deposit", amount: decimal(value), status: "pending", phone_number: phoneNumber, created_by: userId });
   try {
     const response = await mpesaService.initiateStkPush({
@@ -161,6 +214,48 @@ export async function reconcileMemberWalletDeposit({ checkoutRequestId, success,
     message: `KES ${Number(entry.amount?.toString?.() ?? entry.amount).toLocaleString("en-KE")} has been added to your wallet.`,
   });
   return updated;
+}
+
+let walletPaymentListenersRegistered = false;
+
+// Card (Paystack) wallet top-ups settle through the shared PaymentIntent
+// pipeline - there is no STK callback - so the MemberWalletEntry is
+// reconciled off the payment event bus instead of the M-Pesa callback path.
+export function registerMemberWalletPaymentListeners() {
+  if (walletPaymentListenersRegistered) return;
+  walletPaymentListenersRegistered = true;
+
+  const settle = async (event, success) => {
+    try {
+      const meta = event?.metadata || event?.context?.metadata || {};
+      const productType = event?.payment?.productType || meta?.productType || meta?.product_type;
+      if (productType !== PAYMENT_TYPE.WALLET_TOPUP) return;
+
+      const entryId = meta?.walletEntryId || meta?.wallet_entry_id;
+      const reference = event?.payment?.providerPaymentId || event?.payment?.reference || null;
+      const entry = entryId
+        ? await MemberWalletEntry.findById(entryId)
+        : reference
+          ? await MemberWalletEntry.findOne({ checkout_request_id: reference, type: "deposit" })
+          : null;
+      if (!entry) {
+        console.warn(`[memberWallet] wallet_topup payment ${event?.payment?.id || "unknown"} matched no wallet entry`);
+        return;
+      }
+      await reconcileMemberWalletDeposit({
+        checkoutRequestId: entry.checkout_request_id || reference,
+        success,
+        receipt: event?.payload?.id || event?.payload?.reference || reference,
+        reason: event?.payment?.failureReason || null,
+      });
+    } catch (error) {
+      console.error("[memberWallet] wallet_topup reconciliation error:", error.message);
+    }
+  };
+
+  paymentEventBus.on(PAYMENT_EVENTS.COMPLETED, (event) => settle(event, true));
+  paymentEventBus.on(PAYMENT_EVENTS.FAILED, (event) => settle(event, false));
+  paymentEventBus.on(PAYMENT_EVENTS.CANCELLED, (event) => settle(event, false));
 }
 
 // Chama disbursements credited here become the named member's personal funds.

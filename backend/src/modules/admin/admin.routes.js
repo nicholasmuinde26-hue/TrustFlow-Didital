@@ -7,6 +7,9 @@ import {
   getOverviewStatsController,
   getExecutiveOverviewController,
   listUsersController,
+  updateUserStatusController,
+  updateWorkspaceStatusController,
+  broadcastNotificationController,
   listSubAdminsController,
   promoteSubAdminController,
   updateSubAdminPermissionsController,
@@ -33,6 +36,14 @@ import {
   listChamaKycController,
   getChamaKycController,
   reviewChamaKycController,
+  getPlatformSettingsController,
+  updatePlatformSettingsController,
+  exportUsersCsvController,
+  exportTransactionsCsvController,
+  exportContributionsCsvController,
+  listAdminDisputesController,
+  updateAdminDisputeController,
+  startImpersonationController,
 } from './admin.controller.js';
 import { protect } from '../../middleware/auth.middleware.js';
 import { requireAdmin, requireSuperAdmin, requireAdminPermission, requireAdminStepUp } from '../../middleware/admin.middleware.js';
@@ -69,6 +80,8 @@ router.get('/activity', requireAdminPermission('auditLogs'), listAdminActivityCo
 
 // User management
 router.get('/users', requireAdminPermission('users'), listUsersController);
+router.patch('/users/:userId/status', requireAdminPermission('users'), requireAdminStepUp, updateUserStatusController);
+router.post('/broadcast', requireSuperAdmin, requireAdminStepUp, broadcastNotificationController);
 
 // Global people search — "who is who where" across every chama, business
 // and contribution group
@@ -77,6 +90,16 @@ router.get('/people', requireAdminPermission('users'), searchPeopleController);
 // Workspace directory drill-down — full detail (members, roles, finance)
 // for a single chama / business / contribution group
 router.get('/entities/:type/:id', getEntityDetailController);
+// Suspending a whole workspace is destructive-adjacent: it locks out every
+// member instantly, so it needs the matching directory permission AND a
+// fresh step-up — same bar as suspending a user account.
+const WORKSPACE_TYPE_PERMISSION = { chama: 'chamas', business: 'businesses', contribution_group: 'contributionGroups', 'contribution-group': 'contributionGroups' };
+const requireWorkspaceTypePermission = (req, res, next) => {
+  const key = WORKSPACE_TYPE_PERMISSION[String(req.params.type || '').toLowerCase()];
+  if (!key) return res.status(400).json({ success: false, message: 'Unknown workspace type' });
+  return requireAdminPermission(key)(req, res, next);
+};
+router.patch('/entities/:type/:id/status', requireWorkspaceTypePermission, requireAdminStepUp, updateWorkspaceStatusController);
 
 // Admin override of a chama membership — used to fix a role assignment
 // or hand over the chairperson seat when a term ends
@@ -116,5 +139,24 @@ router.put('/workspace-modules/chamas/:chamaId', requireAdminPermission('onboard
 router.get('/chama-kyc', requireAdminPermission('onboarding'), listChamaKycController);
 router.get('/chama-kyc/:chamaId', requireAdminPermission('onboarding'), getChamaKycController);
 router.post('/chama-kyc/:chamaId/review', requireAdminPermission('onboarding'), reviewChamaKycController);
+
+// Platform-wide switches: maintenance mode + registration toggle.
+// Readable by any admin, writable only by Super Admin with step-up.
+router.get('/platform-settings', getPlatformSettingsController);
+router.put('/platform-settings', requireSuperAdmin, requireAdminStepUp, updatePlatformSettingsController);
+
+// Data export (CSV). Users list needs the users permission; financial
+// exports need finance.
+router.get('/export/users.csv', requireAdminPermission('users'), exportUsersCsvController);
+router.get('/export/transactions.csv', requireAdminPermission('finance'), exportTransactionsCsvController);
+router.get('/export/contributions.csv', requireAdminPermission('finance'), exportContributionsCsvController);
+
+// Platform dispute mediation — visibility + intervention across all workspaces.
+router.get('/disputes', requireAdminPermission('chamas'), listAdminDisputesController);
+router.patch('/disputes/:disputeId', requireAdminPermission('chamas'), updateAdminDisputeController);
+
+// Read-only "view as user" — issues a 15-minute token that auth.middleware
+// restricts to GET/HEAD. Step-up required; admin accounts can't be targets.
+router.post('/users/:userId/impersonate', requireAdminPermission('users'), requireAdminStepUp, startImpersonationController);
 
 export default router;

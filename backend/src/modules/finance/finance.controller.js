@@ -150,7 +150,7 @@ export async function getMyWalletController(req, res, next) {
 
 export async function depositToMemberWalletController(req, res, next) {
   try {
-    const result = await initiateMemberWalletDeposit({ userId: req.user._id, amount: req.body.amount, phoneNumber: req.body.phoneNumber, pin: req.body.pin });
+    const result = await initiateMemberWalletDeposit({ userId: req.user._id, amount: req.body.amount, phoneNumber: req.body.phoneNumber, pin: req.body.pin, provider: req.body.provider, callbackUrl: req.body.callbackUrl });
     res.status(202).json({ success: true, message: result.customerMessage, data: result });
   } catch (error) { next(error); }
 }

@@ -18,7 +18,7 @@ import useReconciliationSessions from "../hooks/useReconciliationSessions";
 import financeService from "../services/finance.service";
 import { FinanceNotifications } from "../components/MoneyHub";
 import { buildFinanceAlerts } from "./FinanceDashboard";
-import { Card, money } from "../components/FinanceUi";
+import { Card, MoneyPageHeader, money } from "../components/FinanceUi";
 import Spinner from "@/shared/components/ui/Spinner";
 import {
   fmt, longDate, shortDate, clock, SampleTag, SegBar, DualLineChart, Tabs, btnPrimary, btnGhost,
@@ -201,18 +201,16 @@ export default function TreasuryPage() {
   return (
     <div className="mx-auto max-w-[1400px] space-y-5 text-slate-900 dark:text-mist">
       {/* ---------- header ---------- */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Treasury</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-mist-muted">
-            {groupName}
-            <span className="inline-flex items-center gap-1.5">
-              <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`} />
-              {online ? "Live" : <><WifiOff size={11} /> Offline</>}
-            </span>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <MoneyPageHeader
+        eyebrow={groupName}
+        title="Treasury"
+        subtitle={
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${online ? "bg-emerald-500" : "bg-amber-500"}`} />
+            {online ? "Live" : <><WifiOff size={11} /> Offline</>}
+          </span>
+        }
+        status={
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold ${
               balanced
@@ -225,15 +223,19 @@ export default function TreasuryPage() {
             {balanced ? "Reconciled" : "Needs reconciliation"}
             {lastReconAt && balanced && <span className="font-semibold opacity-80">· {longDate(lastReconAt)}</span>}
           </span>
-          <button onClick={() => { refetch?.(); window.dispatchEvent(new Event("finance:updated")); }} className={btnGhost}>
-            <RefreshCw size={14} /> Refresh
-          </button>
-          {canSeeLedger && <button onClick={exportLedger} className={btnGhost}><Download size={14} /> Export</button>}
-          {(isTreasurer || isChair) && (
-            <Link to={`${base}/finance/payouts/new`} className={btnPrimary}><Plus size={14} /> New transaction</Link>
-          )}
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <button onClick={() => { refetch?.(); window.dispatchEvent(new Event("finance:updated")); }} className={btnGhost}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+            {canSeeLedger && <button onClick={exportLedger} className={btnGhost}><Download size={14} /> Export</button>}
+            {(isTreasurer || isChair) && (
+              <Link to={`${base}/finance/payouts/new`} className={btnPrimary}><Plus size={14} /> New transaction</Link>
+            )}
+          </>
+        }
+      />
 
       {/* ---------- A: balances ---------- */}
       <Card className="p-0">

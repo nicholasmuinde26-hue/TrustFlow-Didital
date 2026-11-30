@@ -703,6 +703,12 @@ const burialCaseSchema = new mongoose.Schema(
       levy_plan_id: { type: mongoose.Schema.Types.ObjectId, ref: 'ContributionPlan', default: null }
     },
 
+    // Policy versioning: the burial profile is a single mutable document, so
+    // each case freezes the decision-relevant configuration that applied when
+    // the case was reported. Later profile edits never rewrite history.
+    policy_version: { type: Number, default: null },
+    policy_snapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+
     // ---------------------------------------------------
     // Multiple beneficiary distribution
     // ---------------------------------------------------

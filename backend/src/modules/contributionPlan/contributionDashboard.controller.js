@@ -1,5 +1,5 @@
 import AppError from '../../utils/AppError.js';
-import { getContributionDashboard, getMemberMonthView } from './contributionDashboard.service.js';
+import { getContributionDashboard, getMemberMonthView, getMemberOwedView } from './contributionDashboard.service.js';
 import { updatePlanDetails } from './contributioncalendar.service.js';
 
 // Handlers for /chamas/:chamaId/contribution-calendar/{dashboard,me/month,plans/:planId/details}.
@@ -42,6 +42,20 @@ export const myMonth = async (req, res, next) => {
   }
 };
 
+/** GET /chamas/:chamaId/contribution-calendar/me/owed - aggregated "what do I owe" across all plans. */
+export const myOwed = async (req, res, next) => {
+  try {
+    if (!req.membership?._id) throw new AppError('Chama membership context is required.', 400);
+    const data = await getMemberOwedView({
+      chamaId: req.chama._id,
+      membership: req.membership,
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /** PATCH /chamas/:chamaId/contribution-calendar/plans/:planId/details - leadership edits a contribution. */
 export const updateDetails = async (req, res, next) => {
   try {
@@ -57,4 +71,4 @@ export const updateDetails = async (req, res, next) => {
   }
 };
 
-export default { dashboard, myMonth, updateDetails };
+export default { dashboard, myMonth, myOwed, updateDetails };

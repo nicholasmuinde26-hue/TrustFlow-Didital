@@ -13,7 +13,8 @@ import {
   unlockController,
   stepUpController,
   requestPinResetController,
-  confirmPinResetController
+  confirmPinResetController,
+  getPendingCountsController
 } from './leadershipPin.controller.js';
 
 // ========================================
@@ -44,6 +45,10 @@ const requireTopOfficial = (req, _res, next) => {
 };
 
 const guard = [protect, requireChamaMember, requireTopOfficial];
+
+// Badge counts for the desk home — join requests, withdrawals, loans,
+// exit requests. Read-only, so the desk PIN session is not required.
+router.get('/:chamaId/leadership/pending-counts', ...guard, getPendingCountsController);
 
 // Which PIN screen should the client show?
 router.get('/:chamaId/leadership/pin/status', ...guard, getPinStatusController);

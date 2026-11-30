@@ -258,6 +258,39 @@ export const markNotificationsReadByRoute = async (req, res) => {
 };
 
 /**
+ * All notifications for the member — read AND unread, excluding archived
+ * and deleted. The inbox shows this so nothing disappears once read.
+ */
+export const getAllNotifications = async (req, res) => {
+  try {
+    const { category } = req.query;
+    const filter = { ...userScope(req), state: { $ne: 'archived' } };
+    if (category) filter.category = category;
+
+    const notifications = await listQuery(filter, { created_at: -1 }, pageOf(req, 50));
+    res.status(200).json({ success: true, data: notifications, count: notifications.length });
+  } catch (error) {
+    fail(res, 'Get all notifications error', error);
+  }
+};
+
+/**
+ * Permanently remove a notification for this member (soft delete).
+ */
+export const deleteNotification = async (req, res) => {
+  try {
+    const notification = await findOwned(req, req.params.notificationId);
+    if (!notification) return notFound(res);
+
+    notification.deleted_at = new Date();
+    await notification.save();
+    res.status(200).json({ success: true, message: 'Notification deleted' });
+  } catch (error) {
+    fail(res, 'Delete notification error', error);
+  }
+};
+
+/**
  * Mark notification as archived
  */
 export const markNotificationAsArchived = async (req, res) => {
@@ -791,5 +824,63 @@ export const validateConfirmationDialog = async (req, res) => {
       success: false,
       message: error.message
     });
+  }
+};
+// ========================================
+// DEVICE TOKEN ENDPOINTS (mobile push)
+// ========================================
+
+/**
+ * POST /api/v1/notifications/devices
+ * Register an Expo push token for the signed-in user.
+ */
+export const registerDevice = async (req, res) => {
+  try {
+    const { token, platform = 'android', deviceName = null } = req.body || {};
+    if (!token || typeof token !== 'string') {
+      return res.status(400).json({ success: false, message: 'A device token is required' });
+    }
+
+    const DeviceToken = (await import('../models/DeviceToken.js')).default;
+    await DeviceToken.findOneAndUpdate(
+      { token },
+      {
+        user_id: req.user._id,
+        platform: ['ios', 'android', 'web'].includes(platform) ? platform : 'android',
+        device_name: deviceName,
+        last_seen_at: new Date()
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    // Having a registered device implies push is wanted.
+    await notificationPreferenceService.enablePushNotifications(req.user._id, token, { platform, deviceName });
+
+    res.status(200).json({ success: true, message: 'Device registered' });
+  } catch (error) {
+    console.error('Register device error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * DELETE /api/v1/notifications/devices/:token
+ * Remove a push token (logout / notifications disabled on device).
+ */
+export const unregisterDevice = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const DeviceToken = (await import('../models/DeviceToken.js')).default;
+    await DeviceToken.deleteOne({ token, user_id: req.user._id });
+
+    const remaining = await DeviceToken.countDocuments({ user_id: req.user._id });
+    if (remaining === 0) {
+      await notificationPreferenceService.disablePushNotifications(req.user._id);
+    }
+
+    res.status(200).json({ success: true, message: 'Device unregistered' });
+  } catch (error) {
+    console.error('Unregister device error:', error);
+    res.status(500).json({ success: false, message: error.message });
   }
 };

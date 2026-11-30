@@ -338,6 +338,54 @@ export const getSavingsOverview = async (chamaId) => {
   return { totals, growth, members };
 };
 
+// ============================================================
+// MY SAVINGS ACTIVITY — the caller's own payments into this
+// chama's savings plans, newest first. Completed plus in-flight
+// (pending/processing) so a just-initiated deposit shows up.
+// ============================================================
+
+export const getMySavingsActivity = async (chamaId, membershipId, limit = 50) => {
+  const planIds = await getSavingsPlanIds(chamaId);
+  if (!planIds.length || !membershipId) return { items: [], totals: { deposited: 0, count: 0 } };
+
+  const items = await ContributionPayment.find({
+    owner_type: 'Chama',
+    owner_id: new mongoose.Types.ObjectId(chamaId),
+    plan_id: { $in: planIds },
+    participant_type: 'ChamaMembership',
+    participant_id: membershipId,
+    status: { $in: ['completed', 'pending', 'processing'] },
+  })
+    .sort({ paid_at: -1, createdAt: -1 })
+    .limit(Math.min(100, Math.max(1, limit)))
+    .select('amount payment_method status paid_at completed_at external_reference reference failure_reason')
+    .lean();
+
+  const totals = items
+    .filter((i) => i.status === 'completed')
+    .reduce(
+      (acc, i) => ({
+        deposited: acc.deposited + Number(i.amount?.toString?.() ?? i.amount ?? 0),
+        count: acc.count + 1,
+      }),
+      { deposited: 0, count: 0 }
+    );
+
+  return {
+    items: items.map((i) => ({
+      id: String(i._id),
+      amount: Number(i.amount?.toString?.() ?? i.amount ?? 0),
+      method: i.payment_method || null,
+      status: i.status,
+      paid_at: i.completed_at || i.paid_at || null,
+      reference: i.external_reference || i.reference || null,
+      failure_reason: i.failure_reason || null,
+    })),
+    totals,
+  };
+};
+
 export default {
   getSavingsOverview,
+  getMySavingsActivity,
 };

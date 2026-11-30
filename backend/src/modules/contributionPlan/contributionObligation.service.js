@@ -15,6 +15,29 @@ const canUseTransactions = () => {
 };
 const getOpts = (session) => canUseTransactions() && session? { session } : {};
 
+/**
+ * A fine is represented in both the fine register (reason, reminders, shareout
+ * totals) and the contribution ledger (payments, receipts and balances). Keep
+ * the register synchronized from the authoritative obligation whenever its
+ * paid_amount/status changes - whether the credit came through markPaid or
+ * the allocation service's direct writes.
+ */
+export const syncLinkedFine = async (obligation, session = null) => {
+    const opts = getOpts(session);
+    const paid = Math.min(
+        Number(toDecimal(obligation.paid_amount || 0).toString()),
+        Number(toDecimal(obligation.expected_amount || 0).toString())
+    );
+    await ChamaFine.updateOne(
+        { obligation_id: obligation._id, status: 'outstanding' },
+        { $set: {
+            paid_amount: paid,
+            ...(obligation.status === 'paid' ? { status: 'paid', settled_at: new Date() } : {}),
+        } },
+        opts
+    );
+};
+
 class ContributionObligationService {
 
     async create(data, session = null) {
@@ -59,18 +82,7 @@ class ContributionObligationService {
         if (status === 'paid') obligation.paid_at = new Date();
 
         await obligation.save(opts);
-        // A fine is represented in both the fine register (reason, reminders)
-        // and the contribution ledger (payments, receipts and balances). Keep
-        // the register synchronized from the authoritative obligation.
-        const finePaid = Math.min(Number(newPaid.toString()), Number(expected.toString()));
-        await ChamaFine.updateOne(
-            { obligation_id: obligation._id, status: 'outstanding' },
-            { $set: {
-                paid_amount: finePaid,
-                ...(status === 'paid' ? { status: 'paid', settled_at: new Date() } : {}),
-            } },
-            opts
-        );
+        await syncLinkedFine(obligation, session);
         return obligation;
     }
 

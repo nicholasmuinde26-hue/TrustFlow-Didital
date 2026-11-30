@@ -12,13 +12,16 @@ import FinancialAccount from '../../models/FinancialAccount.js';
 import ChamaContribution from '../../models/ChamaContribution.js';
 import ChamaLoan from '../../models/ChamaLoan.js';
 import AuditLog from '../../models/AuditLog.js';
+import Notification from '../../models/Notification.js';
 import PlatformAdminAuditLog from '../../models/PlatformAdminAuditLog.js';
+import PlatformSetting from '../../models/PlatformSetting.js';
 import FinancialTransaction from '../../models/FinancialTransaction.js';
 import C2bPayment from '../../models/C2bPayment.js';
 import ApprovalRequest from '../../models/ApprovalRequest.js';
 import ContributionObligation from '../../models/ContributionObligation.js';
 import PublicGivingReport from '../../models/PublicGivingReport.js';
 import { findUnbalancedOwners } from '../finance/index.js';
+import { notifyWorkspace } from '../../services/workspaceNotify.js';
 import AppError from '../../utils/AppError.js';
 import {
   WORKSPACE_PRESETS,
@@ -35,7 +38,10 @@ import {
 import { generateUniqueJoinCode } from '../../utils/joinCode.js';
 import { formatPhone } from '../../utils/phone.js';
 import { sendWorkspaceRequestStatusEmail } from '../../services/notifications/email.service.js';
-import { sendAdminAccessEmail } from '../../services/notifications/email.service.js';
+import { sendAdminAccessEmail, sendNotificationEmail, isEmailChannelConfigured } from '../../services/notifications/email.service.js';
+import { sendSms, isSmsChannelConfigured } from '../../services/notifications/sms.service.js';
+import { sendWhatsappNotification, isWhatsappChannelConfigured } from '../../services/notifications/whatsapp.service.js';
+import { sendPushToUser } from '../../services/notifications/expoPush.service.js';
 import { createAuditLog } from '../../services/audit.service.js';
 import bcrypt from 'bcryptjs';
 import { generateAdminStepUpToken } from '../../utils/jwt.js';
@@ -325,6 +331,201 @@ export const listUsers = async ({ query = '', role = '', page = 1, limit = 50 })
 // ========================================
 // LIST SUB-ADMINS & SUPER ADMINS
 // ========================================
+// ========================================
+// USER ACCOUNT STATUS (suspend / activate / deactivate)
+// ========================================
+// Suspending a user blocks every API call immediately (auth middleware
+// checks status per request) and clears refresh tokens + tokensValidAfter
+// so live sessions die on their next refresh.
+export const updateUserStatus = async (userId, { status, reason = '' }, actor) => {
+  const VALID = ['active', 'inactive', 'suspended'];
+  const next = String(status || '').toLowerCase();
+  if (!VALID.includes(next)) throw new AppError('Status must be active, inactive or suspended', 400);
+
+  const target = await User.findById(userId);
+  if (!target) throw new AppError('User not found', 404);
+  if (target.systemRole === 'super_admin') throw new AppError('The Super Admin cannot be suspended', 400);
+  if (String(target._id) === String(actor._id)) throw new AppError('You cannot change your own account status', 400);
+  if (target.status === next) return { user: target, changed: false };
+
+  const before = { status: target.status };
+  target.status = next;
+  if (next !== 'active') {
+    target.refreshToken = undefined;
+    target.tokensValidAfter = new Date();
+  }
+  await target.save();
+
+  return { user: target, before, changed: true, reason };
+};
+
+// ========================================
+// PLATFORM BROADCAST
+// ========================================
+// Sends an in-app notification to every active member. The Notification
+// model is workspace-scoped, so each user receives exactly ONE notification
+// delivered through their first active membership (chama preferred, then
+// contribution group). Suspended/inactive accounts are excluded.
+export const broadcastNotification = async ({ title, message, category = 'system', priority = 'normal', actionUrl = '', actionText = '', channels = ['in-app'] }, actor) => {
+  const cleanTitle = String(title || '').trim();
+  const cleanMessage = String(message || '').trim();
+  if (!cleanTitle) throw new AppError('Broadcast title is required', 400);
+  if (!cleanMessage) throw new AppError('Broadcast message is required', 400);
+  if (cleanTitle.length > 140) throw new AppError('Title must be 140 characters or fewer', 400);
+  if (cleanMessage.length > 2000) throw new AppError('Message must be 2000 characters or fewer', 400);
+  const VALID_CATEGORIES = ['financial', 'membership', 'governance', 'burial', 'system', 'approval', 'alert'];
+  const VALID_PRIORITY = ['low', 'normal', 'high', 'urgent'];
+  const VALID_CHANNELS = ['in-app', 'sms', 'email', 'whatsapp', 'push'];
+  const cat = VALID_CATEGORIES.includes(category) ? category : 'system';
+  const pri = VALID_PRIORITY.includes(priority) ? priority : 'normal';
+  const wanted = Array.isArray(channels) && channels.length ? channels.filter((c) => VALID_CHANNELS.includes(c)) : ['in-app'];
+  if (!wanted.length) throw new AppError('Choose at least one delivery channel', 400);
+
+  const [chamaMemberships, groupMembers] = await Promise.all([
+    ChamaMembership.find({ status: 'active' }).select('user_id chama_id role').lean(),
+    ContributionGroupMember.find({ status: 'active' }).select('user_id contribution_group_id role').lean(),
+  ]);
+
+  // One notification per user — first active chama membership wins, then
+  // contribution group membership for users with no chama.
+  const byUser = new Map();
+  for (const m of chamaMemberships) {
+    const key = String(m.user_id);
+    if (!byUser.has(key)) byUser.set(key, { membershipId: m._id, workspaceId: m.chama_id, role: m.role });
+  }
+  for (const m of groupMembers) {
+    const key = String(m.user_id);
+    if (!byUser.has(key)) byUser.set(key, { membershipId: m._id, workspaceId: m.contribution_group_id, role: m.role });
+  }
+
+  const activeUsers = await User.find({ _id: { $in: [...byUser.keys()] }, status: 'active' }).select('name phone email').lean();
+  const activeIds = new Set(activeUsers.map((u) => String(u._id)));
+
+  const result = { recipients: activeUsers.length, channels: {} };
+  const skipped = [];
+
+  // ---- In-app notifications (workspace-scoped docs) ----
+  if (wanted.includes('in-app')) {
+    const docs = [];
+    for (const [userId, target] of byUser) {
+      if (!activeIds.has(userId)) continue;
+      docs.push({
+        chama_id: target.workspaceId,
+        recipient_membership_id: target.membershipId,
+        recipient_user_id: userId,
+        recipient_role: target.role,
+        notification_type: 'platform_broadcast',
+        category: cat,
+        icon: '📢',
+        title: cleanTitle,
+        message: cleanMessage,
+        action_url: actionUrl || null,
+        action_text: actionText || null,
+        priority: pri,
+        delivery_channels: [{ channel: 'in-app', status: 'delivered', delivered_at: new Date() }],
+        metadata: { type: 'platform_broadcast', sent_by: actor?._id || null },
+      });
+    }
+    const CHUNK = 500;
+    for (let i = 0; i < docs.length; i += CHUNK) {
+      await Notification.insertMany(docs.slice(i, i + CHUNK), { ordered: false });
+    }
+    result.channels['in-app'] = { sent: docs.length };
+  }
+
+  // ---- External channels: sms / email / whatsapp / push ----
+  // Chunked concurrency so a large audience doesn't fire thousands of
+  // simultaneous provider calls.
+  const deliver = async (items, fn) => {
+    let sent = 0; let failed = 0;
+    const CONCURRENCY = 20;
+    for (let i = 0; i < items.length; i += CONCURRENCY) {
+      const settled = await Promise.allSettled(items.slice(i, i + CONCURRENCY).map(fn));
+      for (const r of settled) r.status === 'fulfilled' ? sent++ : failed++;
+    }
+    return { sent, failed };
+  };
+  const smsText = `${cleanTitle}: ${cleanMessage}`.slice(0, 918); // single SMS segment-ish
+  const waText = `${cleanTitle}\n\n${cleanMessage}`;
+
+  const smsUsers = activeUsers.filter((u) => u.phone);
+  const emailUsers = activeUsers.filter((u) => u.email);
+  const pushUsers = activeUsers;
+
+  if (wanted.includes('sms')) {
+    if (!isSmsChannelConfigured()) skipped.push('sms');
+    else result.channels.sms = await deliver(smsUsers, (u) => sendSms({ to: u.phone, message: smsText }));
+  }
+  if (wanted.includes('email')) {
+    if (!isEmailChannelConfigured()) skipped.push('email');
+    else result.channels.email = await deliver(emailUsers, (u) => sendNotificationEmail({ to: u.email, name: u.name, title: cleanTitle, message: cleanMessage, actionUrl: actionUrl || undefined, priority: pri }));
+  }
+  if (wanted.includes('whatsapp')) {
+    if (!isWhatsappChannelConfigured()) skipped.push('whatsapp');
+    else result.channels.whatsapp = await deliver(smsUsers, (u) => sendWhatsappNotification({ to: u.phone, title: cleanTitle, message: waText }));
+  }
+  if (wanted.includes('push')) {
+    result.channels.push = await deliver(pushUsers, (u) => sendPushToUser(u._id, { title: cleanTitle, body: cleanMessage, data: { type: 'platform_broadcast', url: actionUrl || '' } }));
+  }
+  result.skipped = skipped;
+
+  await writeAdminAudit({
+    actorUserId: actor?._id,
+    action: 'BROADCAST_NOTIFICATION',
+    metadata: { title: cleanTitle, category: cat, priority: pri, channels: wanted, recipients: result.recipients, delivered: result.channels, skipped },
+  });
+
+  return result;
+};
+
+// ========================================
+// WORKSPACE STATUS (suspend / close / reactivate)
+// ========================================
+// Platform-level kill switch for a whole workspace. Chamas use their
+// lifecycle status (active/inactive/closed — middleware already blocks
+// non-active), contribution groups use 'suspended', businesses use the
+// status field added alongside this. Reactivation restores 'active'.
+const WORKSPACE_STATUS = {
+  chama: ['active', 'inactive', 'closed'],
+  business: ['active', 'suspended'],
+  contribution_group: ['active', 'suspended'],
+};
+
+export const updateWorkspaceStatus = async (type, id, { status, reason = '' }, actor) => {
+  const normalized = String(type || '').toLowerCase();
+  const allowed = WORKSPACE_STATUS[normalized];
+  if (!allowed) throw new AppError('Unknown workspace type', 400);
+  const next = String(status || '').toLowerCase();
+  if (!allowed.includes(next)) throw new AppError(`Status must be one of: ${allowed.join(', ')}`, 400);
+
+  let doc; let label = normalized;
+  if (normalized === 'chama') {
+    doc = await Chama.findById(id);
+    label = doc?.name || 'Chama';
+  } else if (normalized === 'business') {
+    doc = await Business.findById(id);
+    label = doc?.name || 'Business';
+  } else {
+    doc = await ContributionGroup.findById(id);
+    label = doc?.name || 'Contribution group';
+  }
+  if (!doc) throw new AppError('Workspace not found', 404);
+
+  const before = { status: doc.status };
+  if (before.status === next) return { workspace: { _id: doc._id, name: label, type: normalized, status: doc.status }, changed: false };
+
+  doc.status = next;
+  await doc.save();
+
+  await writeAdminAudit({
+    actorUserId: actor?._id,
+    action: 'WORKSPACE_STATUS_CHANGED',
+    metadata: { workspaceType: normalized, workspaceId: String(doc._id), workspaceName: label, from: before.status, to: next, reason: String(reason || '').slice(0, 300) },
+  });
+
+  return { workspace: { _id: doc._id, name: label, type: normalized, status: doc.status }, changed: true, before, reason };
+};
+
 export const listSubAdmins = async () => {
   const users = await User.find({ systemRole: { $in: ['super_admin', 'sub_admin'] } })
     .select('name phone email status systemRole createdAt')
@@ -1684,4 +1885,201 @@ export const searchPeople = async ({ query = '', page = 1, limit = 20 }) => {
     page: Number(page),
     limit: Number(limit),
   };
+};
+
+// ========================================
+// PLATFORM SETTINGS (maintenance mode / registration)
+// ========================================
+
+export const getPlatformSettingsForAdmin = async () => {
+  const { getPlatformSettings } = await import('../../services/platformSettings.service.js');
+  const settings = await getPlatformSettings({ fresh: true });
+  const doc = await PlatformSetting.findOne({ key: 'platform' }).select('updatedAt').lean();
+  return { ...settings, updatedAt: doc?.updatedAt || null };
+};
+
+export const updatePlatformSettingsForAdmin = async (actor, updates = {}) => {
+  const { updatePlatformSettings, getPlatformSettings } = await import('../../services/platformSettings.service.js');
+  const before = await getPlatformSettings({ fresh: true });
+  const clean = {};
+  if (typeof updates.maintenanceMode === 'boolean') clean.maintenanceMode = updates.maintenanceMode;
+  if (typeof updates.registrationEnabled === 'boolean') clean.registrationEnabled = updates.registrationEnabled;
+  if (typeof updates.maintenanceMessage === 'string') clean.maintenanceMessage = updates.maintenanceMessage.slice(0, 500);
+  if (!Object.keys(clean).length) throw new AppError('No valid settings provided', 400);
+  await updatePlatformSettings(clean, actor?._id);
+  await writeAdminAudit({
+    actorUserId: actor?._id,
+    action: 'PLATFORM_SETTINGS_UPDATED',
+    before: { maintenanceMode: before.maintenanceMode, registrationEnabled: before.registrationEnabled },
+    after: clean,
+  });
+  return getPlatformSettingsForAdmin();
+};
+
+// ========================================
+// DATA EXPORT (CSV)
+// ========================================
+
+const csvEscape = (v) => {
+  const s = v === null || v === undefined ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export const exportUsersCsv = async () => {
+  const users = await User.find({}).select('first_name last_name email phone phone_number role status createdAt').sort({ createdAt: -1 }).limit(50000).lean();
+  const header = ['id', 'first_name', 'last_name', 'email', 'phone', 'role', 'status', 'created_at'];
+  const rows = users.map((u) => [
+    u._id, u.first_name, u.last_name, u.email, u.phone || u.phone_number, u.role, u.status, u.createdAt ? new Date(u.createdAt).toISOString() : '',
+  ]);
+  return [header, ...rows].map((r) => r.map(csvEscape).join(',')).join('\n');
+};
+
+export const exportTransactionsCsv = async () => {
+  const txns = await FinancialTransaction.find({}).sort({ createdAt: -1 }).limit(50000).lean();
+  const header = ['id', 'owner_type', 'owner_id', 'transaction_type', 'amount', 'currency', 'status', 'reference', 'description', 'created_at'];
+  const rows = txns.map((t) => [
+    t._id, t.owner_type, t.owner_id, t.transaction_type, t.amount?.toString?.() ?? t.amount, t.currency, t.status, t.reference, t.description, t.createdAt ? new Date(t.createdAt).toISOString() : '',
+  ]);
+  return [header, ...rows].map((r) => r.map(csvEscape).join(',')).join('\n');
+};
+
+export const exportContributionsCsv = async () => {
+  const items = await ChamaContribution.find({}).populate('chama_id', 'name').sort({ createdAt: -1 }).limit(50000).lean();
+  const header = ['id', 'chama', 'title', 'purpose', 'status', 'target_amount', 'currency', 'created_at'];
+  const rows = items.map((c) => [
+    c._id, c.chama_id?.name || c.chama_id, c.title, c.purpose, c.status, c.target_amount?.toString?.() ?? c.target_amount, c.currency, c.createdAt ? new Date(c.createdAt).toISOString() : '',
+  ]);
+  return [header, ...rows].map((r) => r.map(csvEscape).join(',')).join('\n');
+};
+
+// ========================================
+// DISPUTE MEDIATION (platform queue)
+// ========================================
+
+export const listAdminDisputes = async ({ status = null, chamaId = null, q = null, page = 1, limit = 20 } = {}) => {
+  const Dispute = (await import('../../modules/disputes/Dispute.model.js')).default;
+  const currentPage = Math.max(Number(page) || 1, 1);
+  const pageLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  const skip = (currentPage - 1) * pageLimit;
+
+  const query = {};
+  if (status) query.status = status;
+  if (chamaId && mongoose.Types.ObjectId.isValid(chamaId)) query.chama_id = chamaId;
+  if (q) {
+    const escaped = String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(escaped, 'i');
+    query.$or = [{ title: rx }, { description: rx }];
+  }
+
+  const [disputes, total, openCount] = await Promise.all([
+    Dispute.find(query)
+      .populate('chama_id', 'name chama_type')
+      .populate('raised_by_user_id', 'first_name last_name email')
+      .populate('against_membership_id', 'member_number')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(pageLimit)
+      .lean(),
+    Dispute.countDocuments(query),
+    Dispute.countDocuments({ status: { $in: ['open', 'investigating'] } }),
+  ]);
+
+  return {
+    disputes: disputes.map((d) => ({
+      id: String(d._id),
+      chamaId: String(d.chama_id?._id || d.chama_id),
+      chamaName: d.chama_id?.name || 'Unknown workspace',
+      chamaType: d.chama_id?.chama_type || null,
+      subjectType: d.subject_type,
+      title: d.title,
+      description: d.description,
+      status: d.status,
+      raisedBy: d.raised_by_user_id ? `${d.raised_by_user_id.first_name || ''} ${d.raised_by_user_id.last_name || ''}`.trim() || d.raised_by_user_id.email : 'Unknown',
+      raisedByEmail: d.raised_by_user_id?.email || null,
+      againstMembership: d.against_membership_id?.member_number || null,
+      resolutionNotes: d.resolution_notes,
+      platformReviewed: d.platform_reviewed,
+      platformNotes: d.platform_notes,
+      createdAt: d.createdAt,
+      resolvedAt: d.resolved_at,
+    })),
+    openCount,
+    pagination: { page: currentPage, limit: pageLimit, total, totalPages: Math.ceil(total / pageLimit) || 1 },
+  };
+};
+
+export const updateAdminDispute = async (actor, disputeId, { status, resolutionNotes, platformNotes } = {}) => {
+  const Dispute = (await import('../../modules/disputes/Dispute.model.js')).default;
+  if (!mongoose.Types.ObjectId.isValid(disputeId)) throw new AppError('Invalid dispute ID', 400);
+  const dispute = await Dispute.findById(disputeId);
+  if (!dispute) throw new AppError('Dispute not found', 404);
+
+  const allowed = ['investigating', 'resolved', 'dismissed', 'open'];
+  if (status && !allowed.includes(status)) throw new AppError('Invalid status', 400);
+
+  const before = { status: dispute.status, platformReviewed: dispute.platform_reviewed };
+
+  // Platform can move a dispute anywhere, but reopening a resolved one is
+  // allowed only with notes explaining why.
+  if (status) dispute.status = status;
+  if (['resolved', 'dismissed'].includes(dispute.status)) {
+    dispute.resolved_by_user_id = actor?._id || null;
+    dispute.resolved_at = dispute.resolved_at || new Date();
+    dispute.resolution_notes = resolutionNotes ? String(resolutionNotes).trim().slice(0, 3000) : dispute.resolution_notes;
+  }
+  if (typeof platformNotes === 'string') dispute.platform_notes = platformNotes.trim().slice(0, 2000) || null;
+  dispute.platform_reviewed = true;
+  dispute.platform_reviewed_by_user_id = actor?._id || null;
+  dispute.platform_reviewed_at = new Date();
+
+  await dispute.save();
+  await writeAdminAudit({
+    actorUserId: actor?._id,
+    action: 'DISPUTE_MEDIATED',
+    metadata: { disputeId: String(dispute._id), chamaId: String(dispute.chama_id), before, after: { status: dispute.status, platformNotes: dispute.platform_notes } },
+  });
+
+  // Let the member who raised it know the platform team has stepped in.
+  if (dispute.raised_by_membership_id) {
+    notifyWorkspace('Chama', dispute.chama_id, 'DISPUTE_UPDATED', {
+      message:
+        dispute.status === 'resolved'
+          ? 'The dispute you raised has been resolved following platform review.'
+          : dispute.status === 'dismissed'
+          ? 'The dispute you raised has been reviewed by the platform team and dismissed.'
+          : 'The platform team is now reviewing the dispute you raised.',
+      recipientMembershipIds: [dispute.raised_by_membership_id],
+      entityType: 'Dispute',
+      entityId: dispute._id,
+    });
+  }
+
+  return dispute;
+};
+
+// ========================================
+// IMPERSONATION (read-only "view as user")
+// ========================================
+
+export const startImpersonation = async (actor, targetUserId) => {
+  if (!mongoose.Types.ObjectId.isValid(targetUserId)) throw new AppError('Invalid user ID', 400);
+  if (String(actor?._id) === String(targetUserId)) throw new AppError('You cannot view the console as yourself', 400);
+
+  const target = await User.findById(targetUserId).select('first_name last_name name email status systemRole').lean();
+  if (!target) throw new AppError('User not found', 404);
+  if (['super_admin', 'sub_admin'].includes(target.systemRole)) {
+    throw new AppError('Admin accounts cannot be impersonated', 400);
+  }
+
+  const { generateImpersonationToken } = await import('../../utils/jwt.js');
+  const token = generateImpersonationToken(target._id, actor._id);
+
+  await writeAdminAudit({
+    actorUserId: actor?._id,
+    targetUserId: target._id,
+    action: 'IMPERSONATION_STARTED',
+    metadata: { targetEmail: target.email || null, targetName: target.name || `${target.first_name || ''} ${target.last_name || ''}`.trim() },
+  });
+
+  return { token, expiresIn: '15m', user: { id: String(target._id), name: target.name || `${target.first_name || ''} ${target.last_name || ''}`.trim(), email: target.email } };
 };

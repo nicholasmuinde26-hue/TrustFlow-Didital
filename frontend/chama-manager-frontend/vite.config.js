@@ -15,5 +15,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: {
+      // Allow importing the shared module catalog at ChamaManager/shared/.
+      allow: [path.resolve(__dirname, "../..")],
+    },
   },
 });

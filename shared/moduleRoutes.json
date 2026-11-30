@@ -1,0 +1,20 @@
+{
+  "contributions": ["contributions", "finance/contributions", "finance/record-contribution", "chama-contributions"],
+  "savings": ["finance/savings"],
+  "savings_shareout": ["finance/savings-shareout"],
+  "mgr": ["mgr"],
+  "payouts": ["finance/payouts"],
+  "withdrawals": ["finance/withdrawals"],
+  "loans": ["loans"],
+  "assets": ["assets"],
+  "chat": ["chat"],
+  "meetings": ["meetings"],
+  "polls": ["polls"],
+  "announcements": ["announcements"],
+  "trust": ["trust-score", "trust-timeline"],
+  "officials": ["officials"],
+  "disputes": ["disputes"],
+  "burial_welfare": ["burial-chama-setup", "beneficiaries", "burial-cases", "member-statement"],
+  "equipment_hire": ["equipment-hire"],
+  "fundraising": ["fundraising"]
+}

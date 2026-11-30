@@ -32,19 +32,19 @@ const contributionGroupApi = {
   },
 
   getFinanceSummary(groupId) {
-    return api.get(`/workspaces/${groupId}/finance/summary`);
+    return api.get(`/contribution-groups/${groupId}/finance-summary`);
   },
 
   getTransactions(groupId) {
-    return api.get(`/workspaces/${groupId}/finance/transactions`);
+    return api.get(`/contribution-groups/${groupId}/transactions`);
   },
 
   getExpenses(groupId) {
-    return api.get(`/workspaces/${groupId}/finance/expenses`);
+    return api.get(`/contribution-groups/${groupId}/expenses`);
   },
 
   createExpense(groupId, payload) {
-    return api.post(`/workspaces/${groupId}/finance/expenses`, payload);
+    return api.post(`/contribution-groups/${groupId}/expenses`, payload);
   },
 
   // Public Join Link & Preview

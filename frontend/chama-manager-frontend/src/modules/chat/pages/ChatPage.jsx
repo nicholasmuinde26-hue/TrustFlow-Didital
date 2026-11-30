@@ -91,6 +91,25 @@ export default function ChatPage() {
   const [query, setQuery] = useState("");
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isGroupOpen, setIsGroupOpen] = useState(false);
+  // Mobile keyboards don't always resize the layout viewport (iOS Safari,
+  // older Android WebViews). Track the visual-viewport overlap so the
+  // composer can ride above the keyboard instead of hiding behind it.
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const update = () => {
+      const overlap = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset((prev) => (Math.abs(prev - overlap) < 1 ? prev : overlap));
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
   // A direct thread is selected only after the member chooses it.
   const [activeDirect, setActiveDirect] = useState(null);
 
@@ -134,7 +153,7 @@ export default function ChatPage() {
     }
     const member = membersList.find((item) => {
       const memberUser = item.user_id || {};
-      return String(memberUser._id || memberUser.id || member.user_id) === directUserId;
+      return String(memberUser._id || memberUser.id || item.user_id) === directUserId;
     });
     if (member) {
       const memberUser = member.user_id || {};
@@ -173,8 +192,8 @@ export default function ChatPage() {
             const memberUser = item.user_id || {};
             return String(memberUser._id || memberUser.id || item.user_id) === senderId;
           });
-          if (member && event.id) {
-            const senderName = member.user_id?.name || event.sender?.name || "A member";
+          const senderName = member?.user_id?.name || event.sender?.name || "A member";
+          if (event.id) {
             toast.custom((t) => (
               <ChatIncomingToast
                 t={t}
@@ -324,7 +343,7 @@ export default function ChatPage() {
 
   return (
     <div
-      className="flex h-[calc(100dvh-14.5rem)] min-h-[300px] overflow-hidden rounded-2xl border sm:min-h-[340px] lg:h-[calc(100dvh-11rem)] lg:min-h-[520px] lg:rounded-3xl"
+      className="flex h-[calc(100dvh-17rem)] min-h-[280px] overflow-hidden rounded-2xl border sm:h-[calc(100dvh-15rem)] sm:min-h-[320px] lg:h-[calc(100dvh-11rem)] lg:min-h-[520px] lg:rounded-3xl"
       style={{ borderColor: BORDER, backgroundColor: PANEL_BG }}
     >
       {/* Sidebar — conversation list */}
@@ -595,14 +614,16 @@ export default function ChatPage() {
 
         </div>
 
-        <ChatComposer
-          sending={isDirectView ? sendDirectMessage.isPending : sendGroupMessage.isPending}
-          onSend={(payload) =>
-            isDirectView
-              ? sendDirectMessage.mutateAsync(payload)
-              : sendGroupMessage.mutateAsync({ ...payload, workspaceType: workspace?.type })
-          }
-        />
+        <div style={{ paddingBottom: keyboardInset }}>
+          <ChatComposer
+            sending={isDirectView ? sendDirectMessage.isPending : sendGroupMessage.isPending}
+            onSend={(payload) =>
+              isDirectView
+                ? sendDirectMessage.mutateAsync(payload)
+                : sendGroupMessage.mutateAsync({ ...payload, workspaceType: workspace?.type })
+            }
+          />
+        </div>
         </>
         )}
       </div>
@@ -615,7 +636,6 @@ export default function ChatPage() {
           onSelect={(member) => {
             const direct = { userId: member.userId, name: member.name };
             setActiveDirect(direct);
-            setRecentDirect(direct);
             setIsGroupOpen(false);
             setSearchParams({ direct: String(member.userId) });
             setActiveFilter("all");

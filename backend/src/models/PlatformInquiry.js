@@ -8,23 +8,26 @@ const platformInquirySchema = new mongoose.Schema(
       index: true,
     },
 
+    // Optional: platform/account-level inquiries (e.g. login problems for a
+    // user with no workspace yet) leave these unset. Workspace-scoped
+    // inquiries fill them via resolveWorkspaceDetails().
     workspaceId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
+      default: null,
       index: true,
     },
 
     workspaceType: {
       type: String,
       enum: ['chama', 'business', 'contribution_group'],
-      required: true,
+      default: null,
       index: true,
     },
 
     workspaceName: {
       type: String,
-      required: true,
       trim: true,
+      default: 'Account & platform support',
     },
 
     submittedBy: {

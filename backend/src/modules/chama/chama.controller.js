@@ -11,6 +11,7 @@ import {
 } from './chama.service.js';
 import PaymentIntent from '../../models/PaymentIntent.js';
 import { getMgrOverview, initiateSavingsDeposit, markMgrObligationPaid, reconcileSavingsIntent, recordMgrReminder, upsertMgrSettings } from './chamaFinance.service.js';
+import { verifyMemberWalletPin } from '../finance/memberWallet.service.js';
 import { registerAssetAtCreation } from '../chamaAssets/index.js';
 import { listPublicChamaProfiles } from './publicProfiles.service.js';
 
@@ -524,12 +525,19 @@ export const deleteChamaController = async (
 
 export const initiateSavingsDepositController = async (req, res, next) => {
   try {
-    const { amount, phoneNumber } = req.body;
+    const { amount, phoneNumber, provider, callbackUrl } = req.body;
+    // Wallet-funded deposits debit real prepaid balance - the PIN gate lives
+    // here so it never travels inside the payment payload/metadata.
+    if (String(provider || '').toLowerCase() === 'wallet') {
+      await verifyMemberWalletPin(req.user._id, req.body.walletPin || req.body.pin);
+    }
     const result = await initiateSavingsDeposit({
       chama: req.chama, membership: req.membership, userId: req.user._id, amount, phoneNumber,
       idempotencyKey: req.get('Idempotency-Key') || req.body.idempotencyKey,
+      provider, callbackUrl,
+      customerEmail: req.user?.email || null,
     });
-    res.status(result.reused ? 200 : 201).json({ success: true, message: result.reused ? 'Existing payment request returned' : 'M-Pesa prompt sent', data: { paymentIntent: result.intent, stk: result.stk || null } });
+    res.status(result.reused ? 200 : 201).json({ success: true, message: result.reused ? 'Existing payment request returned' : result.authorizationUrl ? 'Card payment link created' : 'M-Pesa prompt sent', data: { paymentIntent: result.intent, stk: result.stk || null, authorizationUrl: result.authorizationUrl || null, reference: result.reference || null } });
   } catch (error) { next(error); }
 };
 

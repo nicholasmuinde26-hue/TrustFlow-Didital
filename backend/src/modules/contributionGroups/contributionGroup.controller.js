@@ -24,6 +24,8 @@ import {
 
   updateContributionGroupMemberRole,
 
+  updateMyContributionGroupRsvp,
+
 
 
 } from './contributionGroupMember.service.js';
@@ -1659,6 +1661,58 @@ export const joinGroupViaCodeController = async (req, res, next) => {
       success: true,
       message: 'Successfully joined contribution group',
       data: result
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+// ========================================
+// UPDATE MY CONTRIBUTION GROUP RSVP
+// ========================================
+//
+// PATCH
+// /api/v1/contribution-groups/:groupId/rsvp
+//
+// Body:
+// {
+//   "rsvp_status": "going" | "maybe" | "declined"
+// }
+//
+// Any active member updates their own
+// attendance response.
+//
+// ========================================
+
+export const updateMyContributionGroupRsvpController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { groupId } = req.params;
+    const actorUserId = req.user?._id;
+    const { rsvp_status } = req.body || {};
+
+    if (!actorUserId) {
+      return res.status(401).json({
+        success: false,
+        message: 'Authenticated user is required'
+      });
+    }
+
+    const result = await updateMyContributionGroupRsvp({
+      groupId,
+      actorUserId,
+      rsvpStatus: rsvp_status
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'RSVP updated successfully',
+      data: {
+        membership: result.membership,
+        rsvp_status: result.rsvpStatus
+      }
     });
   } catch (error) {
     return next(error);

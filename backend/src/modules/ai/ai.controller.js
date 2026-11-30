@@ -88,10 +88,33 @@ export async function postChat(req, res, next) {
       throw new AppError("message is too long", 400);
     }
 
+    // Optional recent chat history so the LLM has conversation context.
+    // Sanitized hard: only user/assistant text turns, capped length.
+    let history = [];
+    if (Array.isArray(req.body.history)) {
+      history = req.body.history
+        .filter(
+          (m) =>
+            m &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string" &&
+            m.content.trim()
+        )
+        .slice(-10)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 1000) }));
+    }
+
+    // Optional screen context so the assistant can tailor its answer to
+    // the section the member opened it from (leadership desk, savings…).
+    const section =
+      typeof req.body.section === "string" ? req.body.section.slice(0, 40) : null;
+
     const data = await aiService.chat({
       workspaceId: req.params.workspaceId,
       userId: req.user._id,
       message,
+      history,
+      section,
     });
     res.json({ success: true, data });
   } catch (error) {

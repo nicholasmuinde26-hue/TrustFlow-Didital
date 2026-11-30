@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import SecurityEvent from './models/SecurityEvent.js';
 import SecurityAlert from './models/SecurityAlert.js';
 import SecurityIncident from './models/SecurityIncident.js';
@@ -234,4 +235,125 @@ export async function getRiskSignals() {
 
 export const listAlerts = (query = {}) => SecurityAlert.find(query).sort({ createdAt: -1 }).limit(100).populate('eventId').lean();
 export const getAlert = (id) => SecurityAlert.findById(id).populate('eventId').lean();
-export async function respondToAlert(id, action, userId) { return SecurityAlert.findByIdAndUpdate(id, { $set: { status: action === 'resolve' ? 'RESOLVED' : 'ACKNOWLEDGED', response: { action, performedAt: new Date(), performedBy: userId } } }, { returnDocument: 'after' }); }
+
+const ALERT_ACTIONS = ['acknowledge', 'resolve', 'escalate', 'false_positive'];
+const INCIDENT_STATUSES = ['OPEN', 'INVESTIGATING', 'CONTAINED', 'RESOLVED'];
+
+export async function respondToAlert(id, action, userId, note = '') {
+  if (!ALERT_ACTIONS.includes(action)) {
+    const error = new Error('Invalid alert action'); error.statusCode = 400; throw error;
+  }
+  const alert = await SecurityAlert.findById(id);
+  if (!alert) { const error = new Error('Security alert not found'); error.statusCode = 404; throw error; }
+
+  // false_positive and resolve both close the alert; acknowledge keeps it
+  // open for follow-up; escalate promotes it into a tracked incident.
+  const status = action === 'acknowledge' || action === 'escalate' ? 'ACKNOWLEDGED' : 'RESOLVED';
+  const updated = await SecurityAlert.findByIdAndUpdate(id, {
+    $set: {
+      status,
+      response: { action, note: String(note || '').slice(0, 500), performedAt: new Date(), performedBy: userId },
+    },
+  }, { returnDocument: 'after' });
+
+  if (action === 'escalate') {
+    const existing = await SecurityIncident.findOne({ alertId: alert._id });
+    if (!existing) {
+      await SecurityIncident.create({
+        number: `INV-${Date.now().toString().slice(-8)}`,
+        title: alert.title,
+        severity: alert.severity === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
+        alertId: alert._id,
+        timeline: [
+          { event: 'Alert escalated to incident', detail: note || 'Manually escalated by a security admin.' },
+        ],
+      });
+    }
+  }
+  return updated;
+}
+
+// ========================================
+// INCIDENT MANAGEMENT
+// ========================================
+
+export async function listIncidents({ status, severity } = {}) {
+  const filter = {};
+  if (status) filter.status = String(status).toUpperCase();
+  if (severity) filter.severity = String(severity).toUpperCase();
+  return SecurityIncident.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+}
+
+export async function getIncident(id) {
+  return SecurityIncident.findById(id).populate('alertId').lean();
+}
+
+export async function updateIncident(id, { status, note = '' }, userId) {
+  if (!INCIDENT_STATUSES.includes(String(status || '').toUpperCase())) {
+    const error = new Error('Invalid incident status'); error.statusCode = 400; throw error;
+  }
+  const incident = await SecurityIncident.findById(id);
+  if (!incident) { const error = new Error('Incident not found'); error.statusCode = 404; throw error; }
+  const next = String(status).toUpperCase();
+  incident.status = next;
+  incident.timeline.push({
+    at: new Date(),
+    event: `Status → ${next}`,
+    detail: note ? `${note} (by ${userId})` : `Updated by admin ${userId}`,
+  });
+  await incident.save();
+  return incident;
+}
+
+// ========================================
+// SECURITY EVENT EXPLORER
+// ========================================
+
+export async function listSecurityEvents({ eventType, actorUserId, ip, decision, minRisk, from, to, page = 1, limit = 50 } = {}) {
+  const filter = {};
+  if (eventType) filter.eventType = String(eventType).toUpperCase();
+  if (actorUserId && mongoose.Types.ObjectId.isValid(actorUserId)) filter['actor.userId'] = actorUserId;
+  if (ip) filter['network.ip'] = String(ip);
+  if (decision) filter.decision = String(decision).toUpperCase();
+  if (minRisk) filter.riskScore = { $gte: Number(minRisk) || 0 };
+  if (from || to) {
+    filter.createdAt = {};
+    if (from && !Number.isNaN(new Date(from).getTime())) filter.createdAt.$gte = new Date(from);
+    if (to && !Number.isNaN(new Date(to).getTime())) filter.createdAt.$lte = new Date(to);
+    if (!Object.keys(filter.createdAt).length) delete filter.createdAt;
+  }
+  const safeLimit = Math.min(Number(limit) || 50, 200);
+  const skip = (Math.max(Number(page) || 1, 1) - 1) * safeLimit;
+  const [events, total] = await Promise.all([
+    SecurityEvent.find(filter).sort({ createdAt: -1 }).skip(skip).limit(safeLimit).lean(),
+    SecurityEvent.countDocuments(filter),
+  ]);
+  return { events, total, page: Number(page) || 1, limit: safeLimit };
+}
+
+// ========================================
+// TRUST PROFILES
+// ========================================
+
+export async function listTrustProfiles({ entityType, trustState, minRisk, q } = {}) {
+  const filter = {};
+  if (entityType) filter.entityType = String(entityType).toUpperCase();
+  if (trustState) filter.trustState = String(trustState).toUpperCase();
+  if (minRisk) filter.riskScore = { $gte: Number(minRisk) || 0 };
+  if (q) filter.entityId = { $regex: String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+  return TrustProfile.find(filter).sort({ riskScore: -1 }).limit(200).lean();
+}
+
+export async function getTrustProfile(entityType, entityId) {
+  return TrustProfile.findOne({ entityType: String(entityType).toUpperCase(), entityId: String(entityId) }).lean();
+}
+
+// Resets a user's accumulated risk back to a clean slate — used after a
+// false positive or once an incident is resolved and the actor is cleared.
+export async function resetTrustProfile(entityType, entityId) {
+  return TrustProfile.findOneAndUpdate(
+    { entityType: String(entityType).toUpperCase(), entityId: String(entityId) },
+    { $set: { riskScore: 0, trustState: 'NORMAL', lastEventAt: null }, $unset: { knownDevices: 1, knownIps: 1 } },
+    { returnDocument: 'after' }
+  );
+}

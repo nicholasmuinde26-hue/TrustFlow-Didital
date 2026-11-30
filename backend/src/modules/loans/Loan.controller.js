@@ -254,3 +254,42 @@ export const updatePolicy = send((req) => {
 });
 
 export const initiateStkRepayment = send((req) => loanRepayment.initiateStkRepayment({ chama: req.chama, loanId: req.params.loanId, membership: req.membership, amount: req.body.amount, phoneNumber: req.body.phone_number, userId: req.user._id }));
+
+export const initiateWalletRepayment = send((req) => loanRepayment.initiateWalletRepayment({ chama: req.chama, loanId: req.params.loanId, membership: req.membership, amount: req.body.amount, walletPin: req.body.wallet_pin || req.body.walletPin, userId: req.user._id }));
+
+export const listPendingLoans = send(async (req) => {
+  requireOfficial(req);
+  const ChamaLoan = (await import('../../models/ChamaLoan.js')).default;
+  return ChamaLoan.find({
+    chama_id: req.chama._id,
+    status: { $in: ['submitted', 'pending_approval', 'guarantor_approval'] },
+  })
+    .populate({ path: 'membership_id', populate: { path: 'user_id', select: 'name phone' } })
+    .sort({ createdAt: -1 });
+});
+
+export const approveLoanDirect = send(async (req) => {
+  requireOfficial(req);
+  return loanApproval.decide({
+    chama: req.chama,
+    loanId: req.params.loanId,
+    membership: req.membership,
+    userId: req.user._id,
+    decision: 'approve',
+    comment: req.body?.comment || 'Approved via mobile',
+    ipAddress: req.ip,
+  });
+});
+
+export const rejectLoanDirect = send(async (req) => {
+  requireOfficial(req);
+  return loanApproval.decide({
+    chama: req.chama,
+    loanId: req.params.loanId,
+    membership: req.membership,
+    userId: req.user._id,
+    decision: 'reject',
+    comment: req.body?.reason || req.body?.comment || 'Rejected via mobile',
+    ipAddress: req.ip,
+  });
+});

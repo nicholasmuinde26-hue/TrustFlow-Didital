@@ -23,6 +23,50 @@ const canUseTransactions = () => {
 const getOpts = (session) => canUseTransactions() && session? { session } : {};
 
 // HELPER: convert to Mongoose Decimal128
+// Provider names are gateway identifiers; payment_method/channel_type use
+// the instrument vocabulary both schemas enum-validate against. 'paystack'
+// is a valid provider but not a valid payment_method - it maps to 'card'.
+const PAYMENT_METHOD_BY_PROVIDER = {
+    mpesa: 'mpesa',
+    mpesa_c2b: 'mpesa',
+    paystack: 'card',
+    stripe: 'card',
+    flutterwave: 'card',
+    paypal: 'card',
+    bank: 'bank',
+    cash: 'cash',
+    airtel: 'mobile_money',
+    wallet: 'transfer',
+};
+
+// Same idea for ContributionPayment.payment_provider - its enum knows
+// 'paystack' but not 'mpesa_c2b', so only set it when the name is valid.
+const PAYMENT_PROVIDER_BY_NAME = {
+    mpesa: 'mpesa',
+    mpesa_c2b: 'mpesa',
+    cash: 'cash',
+    paystack: 'paystack',
+    stripe: 'stripe',
+    flutterwave: 'flutterwave',
+    bank: 'bank',
+    wallet: 'internal',
+};
+
+// channel_type enum vocabulary (cash/mpesa/mobile_money/bank_account/
+// bank_transfer/card/internal_transfer/other) - previously every non-M-Pesa
+// payment was stamped 'card', including cash and wallet spends.
+const CHANNEL_TYPE_BY_PROVIDER = {
+    mpesa: 'mpesa',
+    mpesa_c2b: 'mpesa',
+    airtel: 'mobile_money',
+    paystack: 'card',
+    stripe: 'card',
+    flutterwave: 'card',
+    bank: 'bank_transfer',
+    cash: 'cash',
+    wallet: 'internal_transfer',
+};
+
 const toMongooseDecimal = (val) => {
     const dec = toDecimal(val);
     return mongoose.Types.Decimal128.fromString(dec.toString());
@@ -36,6 +80,8 @@ class PaymentStore {
         const idemKey = context.idempotencyKey || context.idempotency_key || crypto.randomUUID();
         const ownerType = context.ownerType || context.owner_type || (context.chamaId ? "Chama" : "ContributionGroup");
         const ownerId = context.ownerId || context.owner_id || context.chamaId;
+        const paymentMethod = PAYMENT_METHOD_BY_PROVIDER[providerName] || 'other';
+        const paymentProvider = PAYMENT_PROVIDER_BY_NAME[providerName] || null;
 
         const intentDoc = {
             owner_type: ownerType,
@@ -44,7 +90,7 @@ class PaymentStore {
             amount: toMongooseDecimal(context.amount),
             currency: context.currency,
             provider: providerName,
-            payment_method: providerName,
+            payment_method: paymentMethod,
             status: PAYMENT_STATUS.PENDING,
             reference: context.reference,
             display_reference: context.displayReference,
@@ -73,8 +119,9 @@ class PaymentStore {
             participant_type: context.participantType,
             obligation_id: context.obligationId || null,
             plan_id: context.planId || null,
-            payment_method: providerName,
-            channel_type: providerName === 'mpesa'? 'mpesa' : 'card',
+            payment_method: paymentMethod,
+            channel_type: CHANNEL_TYPE_BY_PROVIDER[providerName] || 'other',
+            payment_provider: paymentProvider,
             payment_instrument: { phone_number: context.phoneNumber },
             created_by: context.actorId,
             idempotency_key: idemKey,

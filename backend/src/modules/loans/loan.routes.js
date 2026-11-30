@@ -16,6 +16,9 @@ router.use('/:chamaId/loans', requireChamaMember, requireModule('loans'));
 // Loan viewing - basic permissions
 router.get('/:chamaId/loans/me/summary', requirePermission('loans.view'), loan.getMySummary);
 router.get('/:chamaId/loans/me', requirePermission('loans.view'), loan.listMyLoans);
+router.get('/:chamaId/loans/my', requirePermission('loans.view'), loan.listMyLoans);
+router.get('/:chamaId/loans/my/summary', requirePermission('loans.view'), loan.getMySummary);
+router.get('/:chamaId/loans/pending', requirePermission('loans.review'), loan.listPendingLoans);
 router.get('/:chamaId/loans/eligibility-check', requirePermission('loans.view'), loan.checkEligibility);
 router.get('/:chamaId/loans/my-guarantees', requirePermission('loans.view'), loan.listMyGuarantees);
 router.get('/:chamaId/loans/policy', requirePermission('loans.view'), loan.getPolicy);
@@ -25,6 +28,8 @@ router.get('/:chamaId/loans/policy', requirePermission('loans.view'), loan.getPo
 // cast as a loanId ObjectId, causing a CastError).
 router.get('/:chamaId/loans/portfolio', requirePermission('loans.view'), loan.listPortfolio);
 router.get('/:chamaId/loans/health', requirePermission('loans.view'), loan.getLoanHealth);
+router.patch('/:chamaId/loans/:loanId/approve', requirePermission('loans.approve'), loan.approveLoanDirect);
+router.patch('/:chamaId/loans/:loanId/reject', requirePermission('loans.approve'), loan.rejectLoanDirect);
 router.get('/:chamaId/loans/:loanId', requirePermission('loans.view'), loan.getLoan);
 router.get('/:chamaId/loans/:loanId/repayments', requirePermission('loans.view'), loan.getRepaymentHistory);
 
@@ -60,6 +65,7 @@ router.post('/:chamaId/loans/:loanId/guarantee-response', requirePermission('loa
 // Loan repayments
 router.post('/:chamaId/loans/:loanId/repayments', requirePermission('contributions.record'), loan.recordManualRepayment);
 router.post('/:chamaId/loans/:loanId/repayments/stk', requirePermission('contributions.record'), loan.initiateStkRepayment);
+router.post('/:chamaId/loans/:loanId/repayments/wallet', requirePermission('contributions.record'), loan.initiateWalletRepayment);
 
 // Loan status and recovery - admin functions
 router.post('/:chamaId/loans/:loanId/refresh-status', requirePermission('loans.review'), loan.refreshLoanStatus);

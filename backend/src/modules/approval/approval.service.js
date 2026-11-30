@@ -322,6 +322,15 @@ class ApprovalService {
       );
     }
 
+    // Contribution rule changes: apply the stored patch (or mark it
+    // rejected) once the request reaches a final decision.
+    if (request.resource_type === 'CONTRIBUTION_PLAN_CHANGE' && ['approved', 'rejected'].includes(request.status)) {
+      const { handlePlanChangeDecision } = await import('../contributionPlan/index.js');
+      await handlePlanChangeDecision(request).catch((err) =>
+        console.error('[approval] CONTRIBUTION_PLAN_CHANGE decision failed:', err.message)
+      );
+    }
+
     // Whoever asked for the approval hears the outcome the moment it is final.
     if (['approved', 'rejected'].includes(request.status) && request.initiated_by) {
       notifyWorkspace('Chama', request.chama_id, 'APPROVAL_DECIDED', {

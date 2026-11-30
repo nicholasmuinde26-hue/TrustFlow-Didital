@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
-  AlertTriangle, CircleDollarSign, Copy, Download, Loader2, PiggyBank, Printer, Smartphone, Sparkles, Wallet,
+  AlertTriangle, CalendarClock, CircleDollarSign, Copy, Download, Flag, Loader2, PiggyBank, Printer, Smartphone, Sparkles, Wallet,
 } from "lucide-react";
 
 import contributionPlanApi from "@/modules/contribution-group/api/contributionPlan.api";
@@ -11,7 +11,7 @@ import { Card, EmptyState, ProgressBar, formatDate, money } from "../FinanceUi";
 import { TransactionsCta, cadenceLabel, isRecentlyAdded } from "../MoneyHub";
 import useWorkspace from "@/app/hooks/useWorkspace";
 import useAuth from "@/app/hooks/useAuth";
-import { DAY_MS, Ring, Tabs, SampleTag, btnGhost, btnPrimary, downloadCsv, fmt, printDocument, useTicker } from "../../lib/proKit";
+import { DAY_MS, Ring, Tabs, SampleTag, btnGhost, btnPrimary, downloadCsv, fmt, printDocument, useTicker, Modal, inputCls } from "../../lib/proKit";
 import { PENALTY_RULES, SAMPLE_PAYBILL, SHOW_SAMPLE } from "../../lib/financeSample";
 
 // ============================================================
@@ -40,6 +40,90 @@ function StatePill({ state }) {
   return <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wide ${s.cls}`}>{s.label}</span>;
 }
 
+// "Question this charge" - the member's fair way to dispute an obligation.
+// The charge stays payable meanwhile; the treasurer decides the outcome.
+function DisputeChargeModal({ item, chamaId, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (item) {
+      setReason("");
+      setDetails("");
+      setError("");
+    }
+  }, [item?.obligation_id]);
+
+  const submit = async () => {
+    setError("");
+    if (reason.trim().length < 5) {
+      setError("Give a short reason (at least 5 characters).");
+      return;
+    }
+    setBusy(true);
+    try {
+      await contributionPlanApi.raiseObligationDispute(chamaId, item.obligation_id, {
+        reason: reason.trim(),
+        details: details.trim() || undefined,
+      });
+      toast.success("Dispute sent for review");
+      onDone?.();
+      onClose?.();
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not send the dispute. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={Boolean(item)}
+      onClose={onClose}
+      title="Report a problem"
+      subtitle={item ? `${item.plan_name} · ${money(item.outstanding)} outstanding` : ""}
+    >
+      <div className="space-y-3">
+        <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] font-medium text-slate-600 dark:bg-obsidian-raised dark:text-mist-muted">
+          “{item?.message || item?.plan_name}” — tell the treasurer what looks wrong. You can still pay this charge while it is reviewed.
+        </p>
+        <label className="block">
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">What is wrong?</span>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={3}
+            maxLength={1000}
+            placeholder="e.g. I already paid this, the amount is wrong, I was not supposed to be charged…"
+            className={`${inputCls} mt-1 w-full`}
+          />
+        </label>
+        <label className="block">
+          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Extra details (optional)</span>
+          <textarea
+            value={details}
+            onChange={(e) => setDetails(e.target.value)}
+            rows={2}
+            maxLength={2000}
+            placeholder="Dates, references, receipt numbers…"
+            className={`${inputCls} mt-1 w-full`}
+          />
+        </label>
+        {error && <p className="text-[11px] font-semibold text-rose-600">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
+          <button type="button" onClick={submit} disabled={busy || reason.trim().length < 5} className={btnPrimary}>
+            {busy ? <Loader2 size={13} className="animate-spin" /> : <Flag size={13} />}
+            Send for review
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function Stat({ label, value, detail, danger }) {
   return (
     <div className="p-4 sm:p-5">
@@ -62,6 +146,9 @@ export default function MyContributions({ chamaId, base }) {
   const [error, setError] = useState("");
   const [payTarget, setPayTarget] = useState(null);
   const [tab, setTab] = useState("pay");
+  const [openDisputes, setOpenDisputes] = useState(new Set());
+  const [disputeTarget, setDisputeTarget] = useState(null);
+  const [forecast, setForecast] = useState(null);
   const now = useTicker(60_000);
   const ws = useWorkspace();
   const groupName = ws?.currentWorkspace?.name || ws?.activeWorkspace?.name || "Your group";
@@ -73,8 +160,15 @@ export default function MyContributions({ chamaId, base }) {
     setLoading(true);
     setError("");
     try {
-      const res = await contributionPlanApi.getMemberCalendar(chamaId);
+      const [res, disputesRes, owedRes] = await Promise.all([
+        contributionPlanApi.getMemberCalendar(chamaId),
+        contributionPlanApi.listObligationDisputes(chamaId, { status: "open" }).catch(() => null),
+        contributionPlanApi.getMyOwed(chamaId).catch(() => null),
+      ]);
       setCalendar(res.data?.data || null);
+      setForecast(owedRes?.data?.data?.forecast || null);
+      const list = disputesRes?.data?.data?.disputes || [];
+      setOpenDisputes(new Set(list.map((d) => String(d.obligationId))));
     } catch (err) {
       setError(err.response?.data?.message || "Could not load your contributions.");
     } finally {
@@ -307,6 +401,11 @@ export default function MyContributions({ chamaId, base }) {
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="truncate text-xs font-black text-slate-900 dark:text-mist">{item.plan_name}</p>
                             <StatePill state={item.state} />
+                            {item.obligation_id && openDisputes.has(String(item.obligation_id)) && (
+                              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+                                Disputed
+                              </span>
+                            )}
                             {late > rule.graceDays && (
                               <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
                                 Late fee risk
@@ -321,6 +420,16 @@ export default function MyContributions({ chamaId, base }) {
                         </div>
                         <div className="flex items-center gap-3">
                           <p className="font-mono text-sm font-black text-slate-950 dark:text-mist">{money(item.outstanding)}</p>
+                          {item.obligation_id && !openDisputes.has(String(item.obligation_id)) && (
+                            <button
+                              type="button"
+                              onClick={() => setDisputeTarget(item)}
+                              title="Question this charge"
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-obsidian-raised"
+                            >
+                              <Flag size={14} />
+                            </button>
+                          )}
                           {item.obligation_id ? (
                             <button type="button" onClick={() => setPayTarget(item)} className={btnPrimary}>
                               <Smartphone size={13} /> Pay
@@ -478,6 +587,31 @@ export default function MyContributions({ chamaId, base }) {
 
         {/* ================= right rail ================= */}
         <div className="min-w-0 space-y-5">
+          {forecast?.items?.length > 0 && (
+            <Card className="p-5">
+              <div className="flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-sm font-black text-slate-950 dark:text-mist">
+                  <CalendarClock size={15} className="text-sky-600" /> Coming up
+                </h3>
+                <span className="font-mono text-xs font-black text-slate-700 dark:text-mist">{money(forecast.total)}</span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {forecast.items.map((f) => (
+                  <li key={`${f.plan_id}-${f.period_key}`} className="flex items-center justify-between gap-3 text-[11px]">
+                    <div className="min-w-0">
+                      <p className="truncate font-bold text-slate-800 dark:text-mist">{f.name}</p>
+                      <p className="text-[10px] font-medium text-slate-400">
+                        {f.period_label} · due {formatDate(f.due_date)}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono font-black text-slate-700 dark:text-mist">{money(f.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-[10px] italic text-slate-400">Estimated — billed when each period opens.</p>
+            </Card>
+          )}
+
           <Card className="p-5">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-slate-950 dark:text-mist">Pay by M-Pesa</h3>
@@ -529,6 +663,13 @@ export default function MyContributions({ chamaId, base }) {
         obligationId={payTarget?.obligation_id}
         title={payTarget ? `Pay ${payTarget.plan_name} (${payTarget.month_label})` : "Pay contribution"}
         onSuccess={load}
+      />
+
+      <DisputeChargeModal
+        item={disputeTarget}
+        chamaId={chamaId}
+        onClose={() => setDisputeTarget(null)}
+        onDone={load}
       />
     </div>
   );

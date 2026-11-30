@@ -16,6 +16,8 @@ import {
 import contributionPlanApi from "@/modules/contribution-group/api/contributionPlan.api";
 import { Card, EmptyState, ProgressBar, formatDate, money, percent } from "../FinanceUi";
 import { cadenceLabel, isRecentlyAdded } from "../MoneyHub";
+import ObligationDisputes from "./ObligationDisputes";
+import ObligationsReport from "./ObligationsReport";
 
 // ============================================================
 // MANAGE CONTRIBUTIONS  (treasurer / chairperson)
@@ -503,6 +505,17 @@ export default function ManageContributions({ chamaId, base, canRecord }) {
               </ActionButton>
             </div>
           </div>
+
+          {/* Charge disputes awaiting an official decision */}
+          <ObligationDisputes chamaId={chamaId} />
+
+          {/* Assessed-vs-collected reconciliation for meetings */}
+          <ObligationsReport
+            chamaId={chamaId}
+            plans={plans}
+            defaultFrom={overview?.financial_year?.start_date ? String(overview.financial_year.start_date).slice(0, 10) : ""}
+            defaultTo={overview?.financial_year?.end_date ? String(overview.financial_year.end_date).slice(0, 10) : ""}
+          />
 
           {/* Contribution cards */}
           {filter !== "archived" &&

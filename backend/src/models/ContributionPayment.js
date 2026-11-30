@@ -4,13 +4,13 @@ import crypto from "node:crypto"; // not needed here but keep imports clean
 // ========================================
 // CONSTANTS
 // ========================================
-const OWNER_TYPES = ['Chama', 'ContributionGroup', 'Business'];
+const OWNER_TYPES = ['Chama', 'ContributionGroup', 'Business', 'MemberWallet'];
 const PARTICIPANT_TYPES = ['ChamaMembership', 'ContributionGroupMember', 'ContributionDonor', 'User'];
 const PAYMENT_METHODS = ['cash', 'bank', 'mpesa', 'mobile_money', 'card', 'transfer', 'other'];
 const PAYMENT_STATUSES = ['pending', 'processing', 'completed', 'failed', 'reversed', 'cancelled', 'refunded']; // FIX: added processing + refunded
 const CHANNEL_TYPES = ['cash', 'mpesa', 'mobile_money', 'bank_account', 'bank_transfer', 'card', 'internal_transfer', 'other'];
 const PROCESSING_MODES = ['manual', 'automated', 'webhook'];
-const PAYMENT_PROVIDERS = ['mpesa', 'airtel_money', 'pesapal', 'stripe', 'card_processor', 'bank', 'internal', 'cash', 'other'];
+const PAYMENT_PROVIDERS = ['mpesa', 'airtel_money', 'pesapal', 'stripe', 'paystack', 'card_processor', 'bank', 'internal', 'cash', 'other'];
 const PAYMENT_INSTRUMENT_TYPES = ['cash', 'phone_number', 'mobile_money_account', 'bank_account', 'card', 'account', 'other'];
 const PAYMENT_ATTEMPT_STATUSES = ['initiated', 'pending', 'processing', 'completed', 'failed', 'cancelled', 'expired'];
 const PAYMENT_DIRECTIONS = ['inbound'];

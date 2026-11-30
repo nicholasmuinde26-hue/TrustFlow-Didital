@@ -12,10 +12,9 @@ import { useParams, Link } from "react-router-dom";
 import useWorkspace from "@/app/hooks/useWorkspace";
 import useWorkspacePermissions from "../hooks/useworkspacepermissions";
 import MpesaStkModal from "@/modules/finance/components/MpesaStkModal";
+import { MoneyPageHeader, money, initials } from "@/modules/finance/components/FinanceUi";
 import savingsShareoutService from "@/modules/chama/services/savingsShareout.service";
 import BurialMoneyDashboard from "./BurialMoneyDashboard";
-
-const money = (val) => `KES ${Number(val || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 
 const timeAgo = (dateVal) => {
   if (!dateVal) return "No activity yet";
@@ -29,14 +28,6 @@ const timeAgo = (dateVal) => {
   if (diffDays < 365) return `${Math.floor(diffDays / 30)}mo ago`;
   return date.toLocaleDateString();
 };
-
-const initials = (name = "") =>
-  name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((n) => n[0]?.toUpperCase())
-    .join("") || "?";
 
 function SavingsPageContent() {
   const { workspaceId: routeWorkspaceId } = useParams();
@@ -246,43 +237,38 @@ function SavingsPageContent() {
     <div className="space-y-6 font-sans text-slate-900 dark:text-slate-100 pb-12">
       {/* Toast Notice */}
       {/* Header Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-            Savings
-          </h1>
-          <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            The savings pool — member deposits, balances and how it has grown
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => setIsDepositModalOpen(true)}
-            className="flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-700"
-          >
-            <Plus size={16} /> Deposit savings
-          </button>
-
-          {/* Releasing the pool is a governed, multi-step process with
-              its own policy, approval and disbursement steps, so it gets
-              its own page rather than a tab here. This is the hand-off,
-              not a second copy of it. */}
-          {isOfficial && (
-            <Link
-              to={`/workspace/${chamaId}/finance/savings-shareout`}
-              className="flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-indigo-700"
+      <MoneyPageHeader
+        title="Savings"
+        subtitle="The savings pool — member deposits, balances and how it has grown"
+        actions={
+          <>
+            <button
+              onClick={() => setIsDepositModalOpen(true)}
+              className="flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-700"
             >
-              <RotateCw size={16} /> Share-outs
-              {shareoutCount > 0 && (
-                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
-                  {shareoutCount}
-                </span>
-              )}
-            </Link>
-          )}
-        </div>
-      </div>
+              <Plus size={16} /> Deposit savings
+            </button>
+
+            {/* Releasing the pool is a governed, multi-step process with
+                its own policy, approval and disbursement steps, so it gets
+                its own page rather than a tab here. This is the hand-off,
+                not a second copy of it. */}
+            {isOfficial && (
+              <Link
+                to={`/workspace/${chamaId}/finance/savings-shareout`}
+                className="flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-indigo-700"
+              >
+                <RotateCw size={16} /> Share-outs
+                {shareoutCount > 0 && (
+                  <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-black">
+                    {shareoutCount}
+                  </span>
+                )}
+              </Link>
+            )}
+          </>
+        }
+      />
 
       {/* ------------------------------------------------------------
           MY SAVINGS — always visible first, using the same overview

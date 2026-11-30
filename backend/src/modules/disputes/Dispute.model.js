@@ -120,6 +120,28 @@ const disputeSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+
+    // Set when the platform admin team has intervened in this dispute —
+    // lets chama officials see platform mediation is underway.
+    platform_reviewed: {
+      type: Boolean,
+      default: false,
+    },
+    platform_notes: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: null,
+    },
+    platform_reviewed_by_user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    platform_reviewed_at: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );

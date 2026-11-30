@@ -59,6 +59,30 @@ export const replyToInquiryController = async (req, res, next) => {
   }
 };
 
+export const listMyInquiriesController = async (req, res, next) => {
+  try {
+    const inquiries = await InquiryService.listMyInquiries(req.user._id);
+    res.status(200).json({
+      success: true,
+      data: inquiries,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getInquiryForUserController = async (req, res, next) => {
+  try {
+    const inquiry = await InquiryService.getInquiryForUser(req.params.inquiryId, req.user);
+    res.status(200).json({
+      success: true,
+      data: inquiry,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listAllInquiriesController = async (req, res, next) => {
   try {
     const { status, workspaceType, search, page, limit } = req.query;

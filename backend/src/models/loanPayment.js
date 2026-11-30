@@ -30,7 +30,7 @@ const loanPaymentSchema = new mongoose.Schema(
 
     source: {
       type: String,
-      enum: ['mpesa', 'contribution_deduction', 'manual', 'guarantor_recovery'],
+      enum: ['mpesa', 'wallet', 'contribution_deduction', 'manual', 'guarantor_recovery'],
       required: true,
     },
 

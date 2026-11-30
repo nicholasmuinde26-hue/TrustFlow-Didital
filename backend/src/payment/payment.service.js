@@ -52,7 +52,7 @@ class PaymentService {
             
             const { intent, payment } = await PaymentStore.createBoth(context, session);
             
-            const providerResponse = await provider.initiate(context);
+            const providerResponse = await provider.initiate(context, session);
 
             // Providers like "manual" (cash) settle synchronously - there's no
             // external gateway and no callback will ever arrive, so mark the

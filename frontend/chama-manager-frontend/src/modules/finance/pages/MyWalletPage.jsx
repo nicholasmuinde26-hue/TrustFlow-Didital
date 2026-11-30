@@ -22,6 +22,7 @@ import financeService from "../services/finance.service";
 import Spinner from "@/shared/components/ui/Spinner";
 import {
   Card,
+  MoneyPageHeader,
   SectionHeading,
   StatCard,
   StatusPill,
@@ -94,17 +95,19 @@ function StandardMyWalletPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-10">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-black text-slate-900 dark:text-mist">Wallet</h1>
-        <button
-          type="button"
-          onClick={refetch}
-          className="flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-obsidian-border dark:text-mist-muted"
-        >
-          <RefreshCw size={12} />
-          Refresh
-        </button>
-      </div>
+      <MoneyPageHeader
+        title="Wallet"
+        actions={
+          <button
+            type="button"
+            onClick={refetch}
+            className="flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-obsidian-border dark:text-mist-muted"
+          >
+            <RefreshCw size={12} />
+            Refresh
+          </button>
+        }
+      />
 
       <WalletHero
         wallet={memberWallet}

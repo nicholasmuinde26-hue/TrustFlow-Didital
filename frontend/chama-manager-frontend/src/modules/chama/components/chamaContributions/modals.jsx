@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { X, Loader2 } from "lucide-react";
+import useMyWallet from "@/modules/finance/hooks/useMyWallet";
 import { PURPOSES, money, getCollected, errMessage } from "./helpers";
 
 const inputCls =
@@ -190,6 +191,8 @@ const PHONE_KEY = "chama-contribution:last-phone";
 
 export function ChipInModal({ contribution, onClose, onSubmit }) {
   const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("mpesa");
+  const [pin, setPin] = useState("");
   const [phone, setPhone] = useState(() => {
     try {
       return window.localStorage.getItem(PHONE_KEY) || "";
@@ -197,17 +200,23 @@ export function ChipInModal({ contribution, onClose, onSubmit }) {
       return "";
     }
   });
+  const { wallet } = useMyWallet(contribution?.chama_id);
+  const memberWallet = wallet?.member_wallet;
   const { loading, error, setError, run } = useSubmit(onSubmit, onClose);
 
   const submit = () => {
     if (!(Number(amount) > 0)) return setError("Enter how much you want to give");
+    if (method === "wallet") {
+      if ((pin || "").length < 4) return setError("Enter your wallet PIN");
+      return run({ amount: Number(amount), payment_method: "wallet", wallet_pin: pin });
+    }
     if (!phone.trim()) return setError("Enter the M-Pesa number to charge");
     try {
       window.localStorage.setItem(PHONE_KEY, phone.trim());
     } catch {
       /* remembering the number is a convenience only */
     }
-    run({ amount: Number(amount), phone_number: phone.trim() });
+    run({ amount: Number(amount), phone_number: phone.trim(), payment_method: "mpesa" });
   };
 
   return (
@@ -233,12 +242,68 @@ export function ChipInModal({ contribution, onClose, onSubmit }) {
           </div>
           <input type="number" min="1" className={inputCls} placeholder="Or type an amount" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
         </div>
-        <Field label="M-Pesa number" hint="You'll get a prompt on this phone to enter your PIN.">
-          <input className={inputCls} placeholder="07XXXXXXXX" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </Field>
+
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { key: "mpesa", label: "M-Pesa" },
+            { key: "wallet", label: "Wallet" },
+          ].map((m) => (
+            <button
+              key={m.key}
+              type="button"
+              onClick={() => setMethod(m.key)}
+              className={`rounded-xl border py-2.5 text-xs font-bold transition ${
+                method === m.key
+                  ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                  : "border-slate-200 text-slate-500 hover:border-slate-300 dark:border-obsidian-border dark:text-mist-muted"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {method === "mpesa" ? (
+          <Field label="M-Pesa number" hint="You'll get a prompt on this phone to enter your PIN.">
+            <input className={inputCls} placeholder="07XXXXXXXX" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          </Field>
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-slate-50 px-4 py-2.5 text-xs dark:bg-obsidian-raised">
+              <span className="text-slate-500 dark:text-mist-muted">Wallet balance: </span>
+              <span className="font-bold text-slate-900 dark:text-mist">
+                {memberWallet ? money(memberWallet.available_balance) : "…"}
+              </span>
+            </div>
+            {memberWallet?.pin_set === false && (
+              <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                You haven't set a wallet PIN yet — set one from your Wallet page first.
+              </p>
+            )}
+            <Field label="Wallet PIN" hint="Debited straight from your wallet balance.">
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={6}
+                className={inputCls}
+                placeholder="Enter wallet PIN"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              />
+            </Field>
+          </div>
+        )}
+
         <ErrorLine error={error} />
-        <SubmitButton loading={loading} onClick={submit}>
-          {Number(amount) > 0 ? `Send prompt for ${money(amount)}` : "Send M-Pesa prompt"}
+        <SubmitButton
+          loading={loading}
+          onClick={submit}
+          disabled={method === "wallet" && memberWallet?.pin_set === false}
+        >
+          {method === "wallet"
+            ? Number(amount) > 0 ? `Pay ${money(amount)} from wallet` : "Pay from wallet"
+            : Number(amount) > 0 ? `Send prompt for ${money(amount)}` : "Send M-Pesa prompt"}
         </SubmitButton>
       </div>
     </Modal>

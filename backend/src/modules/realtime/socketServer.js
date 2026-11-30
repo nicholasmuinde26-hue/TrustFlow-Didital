@@ -338,11 +338,17 @@ export async function sendRealTimeNotification(notification) {
         // Send a content-free ping so other members' screens can refresh if
         // they want to, without seeing anyone else's private message.
         if (notification.category === 'financial' || notification.category === 'governance') {
-            io.to(`chama:${notification.chama_id.toString()}`).emit('chama:activity', {
+            const workspaceId = notification.chama_id.toString();
+            const ping = {
                 category: notification.category,
                 notification_type: notification.notification_type,
                 at: Date.now()
-            });
+            };
+            // The same workspace id may back a chama room or a contribution
+            // group room depending on workspace type — ping both; whichever
+            // is populated receives it.
+            io.to(`chama:${workspaceId}`).emit('chama:activity', ping);
+            io.to(`contribution-group:${workspaceId}`).emit('chama:activity', ping);
         }
 
         const socketId = connectedUsers.get(notification.recipient_user_id.toString());

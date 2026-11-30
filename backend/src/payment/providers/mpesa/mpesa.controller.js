@@ -98,6 +98,23 @@ export const initiateStkPush = async (req, res, next) => {
       }
     }
 
+    // Pay-on-behalf: officials may push an STK prompt for another member's
+    // obligation (e.g. treasurer collecting MGR on a member's behalf). The
+    // target membership must belong to the same chama; the STK still goes
+    // to whatever phoneNumber the caller supplied (the member's phone).
+    const requestedMembershipId = req.body.membershipId || req.body.memberId;
+    if (requestedMembershipId && String(requestedMembershipId) !== String(participantId) && ownerType === 'Chama' && chamaMembership) {
+      const officialRoles = ['treasurer', 'chairperson', 'admin', 'secretary', 'owner'];
+      if (officialRoles.includes(String(chamaMembership.role || '').toLowerCase())) {
+        const targetMembership = await ChamaMembership.findOne({
+          _id: requestedMembershipId,
+          chama_id: targetWorkspaceId,
+          status: 'active',
+        }).select('_id').lean();
+        if (targetMembership) participantId = targetMembership._id;
+      }
+    }
+
     let resolvedPlanId = planId;
     if (obligationId) {
       const obligation = await ContributionObligation.findById(obligationId).select('plan_id owner_id participant_id expected_amount paid_amount').lean();

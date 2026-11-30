@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { notifyWorkspace } from '../../services/workspaceNotify.js';
+import notificationService from '../../services/notification.service.js';
 import BurialChamaProfile from '../../models/BurialChamaProfile.js';
 import BenefitPlan from '../../models/BenefitPlan.js';
 import Beneficiary from '../../models/Beneficiary.js';
@@ -25,6 +26,7 @@ import FinancialAccount from '../../models/FinancialAccount.js';
 import FinancialTransaction from '../../models/FinancialTransaction.js';
 import { accountingService } from '../finance/index.js';
 import { encryptField, hashField } from '../../utils/fieldEncryption.js';
+import { assertDocumentDataUri, cleanUrl } from '../../utils/imageData.js';
 
 // ======================================================
 // BURIAL CHAMA SERVICE
@@ -115,6 +117,8 @@ class BurialChamaService {
       delete record.deceased.national_id_hash;
       delete record.deceased.national_id;
     }
+    // Full policy snapshots contain governance thresholds; only officials see them.
+    if (!privileged) delete record.policy_snapshot;
     return record;
   }
 
@@ -129,6 +133,83 @@ class BurialChamaService {
     return this.redactCaseForMember(burialCase, membershipId, role);
   }
 
+  /**
+   * Per-member levy collection monitor for a case — the spec's "who has
+   * paid / partial / outstanding" view. Officials only; plain members get
+   * their own row plus aggregate totals.
+   */
+  static async getCaseLevyCollection(caseId, chamaId, membershipId, role) {
+    const burialCase = await BurialCase.findOne({ _id: caseId, chama_id: chamaId }).lean();
+    if (!burialCase) throw new Error('Burial case not found');
+
+    const levyPlanId = burialCase.case_money?.levy_plan_id;
+    const obligations = await ContributionObligation.find({ case_id: caseId })
+      .select('participant_id expected_amount paid_amount status due_date currency')
+      .lean();
+
+    const membershipIds = [...new Set(obligations.map((o) => String(o.participant_id)))];
+    const memberships = await ChamaMembership.find({ _id: { $in: membershipIds } })
+      .select('_id user_id role')
+      .populate('user_id', 'name phone')
+      .lean();
+    const memberMap = new Map(memberships.map((m) => [String(m._id), m]));
+
+    const privileged = ['chairperson', 'treasurer', 'secretary', 'committee_member'].includes(role);
+
+    let expected = new Decimal(0);
+    let paid = new Decimal(0);
+    const rows = obligations.map((o) => {
+      const exp = new Decimal(o.expected_amount?.toString?.() || 0);
+      const pd = new Decimal(o.paid_amount?.toString?.() || 0);
+      expected = expected.plus(exp);
+      paid = paid.plus(pd);
+      const member = memberMap.get(String(o.participant_id));
+      const isSelf = String(o.participant_id) === String(membershipId);
+      return {
+        obligation_id: o._id,
+        member_name: member?.user_id?.name || 'Member',
+        member_phone: privileged || isSelf ? member?.user_id?.phone || null : null,
+        role: member?.role || null,
+        expected: exp.toFixed(2),
+        paid: pd.toFixed(2),
+        balance: exp.minus(pd).toFixed(2),
+        status: o.status,
+        due_date: o.due_date,
+        is_self: isSelf,
+      };
+    });
+
+    const outstanding = expected.minus(paid);
+    const progress = expected.gt(0) ? paid.div(expected).times(100).toDecimalPlaces(2).toNumber() : 0;
+    const byStatus = rows.reduce((acc, r) => {
+      acc[r.status] = (acc[r.status] || 0) + 1;
+      return acc;
+    }, {});
+
+    rows.sort((a, b) => {
+      const rank = { overdue: 0, pending: 1, partially_paid: 2, paid: 3 };
+      return (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || Number(b.balance) - Number(a.balance);
+    });
+
+    return {
+      case_id: caseId,
+      case_number: burialCase.case_number,
+      levy_plan_id: levyPlanId || null,
+      currency: obligations[0]?.currency || 'KES',
+      due_date: obligations[0]?.due_date || null,
+      totals: {
+        assessed: rows.length,
+        expected: expected.toFixed(2),
+        collected: paid.toFixed(2),
+        outstanding: outstanding.toFixed(2),
+        progress,
+      },
+      by_status: byStatus,
+      members: privileged ? rows : rows.filter((r) => r.is_self),
+      is_official: privileged,
+    };
+  }
+
   static async addCaseDocuments(caseId, chamaId, userId, documents) {
     const burialCase = await BurialCase.findOne({ _id: caseId, chama_id: chamaId });
     if (!burialCase) throw new Error('Burial case not found');
@@ -136,8 +217,15 @@ class BurialChamaService {
     const allowedTypes = ['death_certificate', 'death_notification', 'member_id', 'national_id', 'deceased_id', 'matanga_photo', 'relationship_proof', 'chiefs_letter', 'hospital_document', 'burial_permit', 'other'];
     for (const item of documents) {
       if (!allowedTypes.includes(item.document_type)) throw new Error('Unsupported document type');
-      if (!item.document_url || typeof item.document_url !== 'string') throw new Error('Upload each evidence file before submitting it');
-      burialCase.documents.push({ document_type: item.document_type, document_url: String(item.document_url).slice(0, 2000), document_number: String(item.document_number || '').replace(/\d(?=\d{4})/g, '•').slice(0, 100), notes: String(item.notes || '').slice(0, 500), status: 'submitted', submitted_at: new Date() });
+      const rawUrl = String(item.document_url || '');
+      let documentUrl;
+      if (rawUrl.startsWith('data:')) {
+        documentUrl = assertDocumentDataUri(rawUrl, { label: 'Document file' });
+      } else {
+        documentUrl = cleanUrl(rawUrl, 2000);
+      }
+      if (!documentUrl) throw new Error('Upload each evidence file before submitting it');
+      burialCase.documents.push({ document_type: item.document_type, document_url: documentUrl, document_number: String(item.document_number || '').replace(/\d(?=\d{4})/g, '•').slice(0, 100), notes: String(item.notes || '').slice(0, 500), status: 'submitted', submitted_at: new Date() });
     }
     burialCase.updated_by = userId;
     await burialCase.save();
@@ -946,6 +1034,9 @@ class BurialChamaService {
       if (Array.isArray(safeData.documents)) safeData.documents = safeData.documents.map(({ document_type, document_url, document_number, notes }) => ({ document_type, document_url, document_number: document_number ? `••••${String(document_number).slice(-4)}` : undefined, notes, status: 'submitted', submitted_at: new Date() }));
       safeData.status = 'documents_pending';
       safeData.status_history = [{ from: null, to: 'documents_pending', changed_by: userId, changed_at: new Date() }];
+      const policySnapshot = this.buildPolicySnapshot(profile);
+      safeData.policy_version = profile.version || 1;
+      safeData.policy_snapshot = policySnapshot;
       const burialCase = new BurialCase({
         ...safeData,
         case_number: caseNumber,
@@ -1439,6 +1530,217 @@ class BurialChamaService {
     );
     if (!membership) throw new Error('Membership not found in this burial chama');
     return membership;
+  }
+
+  /**
+   * Arrears ageing report — outstanding contribution balances bucketed by days
+   * overdue (0-30 / 31-60 / 61-90 / 90+). Officials see every member; plain
+   * members only see their own row plus the aggregate buckets.
+   */
+  static async getArrearsAgeing(chamaId, membershipId, role) {
+    const privileged = ['chairperson', 'treasurer', 'secretary', 'committee_member'].includes(role);
+    const now = new Date();
+    const DAY_MS = 86400000;
+
+    const obligations = await ContributionObligation.find({
+      owner_type: 'Chama',
+      owner_id: chamaId,
+      participant_type: 'ChamaMembership',
+      status: { $in: ['pending', 'partially_paid', 'overdue'] },
+      due_date: { $lt: now },
+    }).select('participant_id expected_amount paid_amount due_date').lean();
+
+    const bucketOf = (days) => (days <= 30 ? '0-30' : days <= 60 ? '31-60' : days <= 90 ? '61-90' : '90+');
+    const buckets = {
+      '0-30': { obligations: 0, amount: new Decimal(0) },
+      '31-60': { obligations: 0, amount: new Decimal(0) },
+      '61-90': { obligations: 0, amount: new Decimal(0) },
+      '90+': { obligations: 0, amount: new Decimal(0) },
+    };
+    const byMember = new Map();
+
+    for (const ob of obligations) {
+      const balance = new Decimal(ob.expected_amount?.toString?.() || 0)
+        .minus(new Decimal(ob.paid_amount?.toString?.() || 0));
+      if (!balance.gt(0)) continue;
+      const days = Math.max(0, Math.floor((now - new Date(ob.due_date)) / DAY_MS));
+      const bucket = bucketOf(days);
+      buckets[bucket].obligations += 1;
+      buckets[bucket].amount = buckets[bucket].amount.plus(balance);
+
+      const key = String(ob.participant_id);
+      const entry = byMember.get(key) || {
+        participant_id: ob.participant_id,
+        outstanding: new Decimal(0),
+        obligations: 0,
+        oldest_days: 0,
+        bucket: '0-30',
+      };
+      entry.outstanding = entry.outstanding.plus(balance);
+      entry.obligations += 1;
+      if (days > entry.oldest_days) {
+        entry.oldest_days = days;
+        entry.bucket = bucket;
+      }
+      byMember.set(key, entry);
+    }
+
+    const membershipIds = [...byMember.keys()];
+    const memberships = await ChamaMembership.find({ _id: { $in: membershipIds } })
+      .select('_id user_id role')
+      .populate('user_id', 'name phone')
+      .lean();
+    const memberMap = new Map(memberships.map((m) => [String(m._id), m]));
+
+    let totalOutstanding = new Decimal(0);
+    const members = [...byMember.values()].map((e) => {
+      totalOutstanding = totalOutstanding.plus(e.outstanding);
+      const m = memberMap.get(String(e.participant_id));
+      return {
+        membership_id: e.participant_id,
+        member_name: m?.user_id?.name || 'Member',
+        member_phone: privileged ? m?.user_id?.phone || null : null,
+        role: m?.role || null,
+        outstanding: e.outstanding.toFixed(2),
+        obligations: e.obligations,
+        oldest_days_overdue: e.oldest_days,
+        bucket: e.bucket,
+        is_self: String(e.participant_id) === String(membershipId),
+      };
+    });
+    members.sort((a, b) => Number(b.outstanding) - Number(a.outstanding));
+
+    return {
+      chama_id: chamaId,
+      generated_at: now,
+      buckets: Object.fromEntries(
+        Object.entries(buckets).map(([k, v]) => [k, { obligations: v.obligations, amount: v.amount.toFixed(2) }])
+      ),
+      totals: {
+        members_in_arrears: members.length,
+        total_outstanding: totalOutstanding.toFixed(2),
+      },
+      members: privileged ? members : members.filter((m) => m.is_self),
+      is_official: privileged,
+    };
+  }
+
+  /**
+   * Send arrears reminders to every member with overdue balances. Deduped to
+   * once per member per calendar month via each obligation's reminder_log.
+   * Officials only.
+   */
+  static async sendArrearsReminders(chamaId, membershipId, role, userId) {
+    const OFFICIALS = ['chairperson', 'treasurer', 'secretary'];
+    if (!OFFICIALS.includes(role)) throw new Error('Only officials can send arrears reminders');
+
+    const now = new Date();
+    const DAY_MS = 86400000;
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const kind = `arrears_reminder_${monthKey}`;
+
+    const obligations = await ContributionObligation.find({
+      owner_type: 'Chama',
+      owner_id: chamaId,
+      participant_type: 'ChamaMembership',
+      status: { $in: ['pending', 'partially_paid', 'overdue'] },
+      due_date: { $lt: now },
+    }).select('participant_id expected_amount paid_amount due_date reminder_log');
+
+    const byMember = new Map();
+    for (const ob of obligations) {
+      const balance = new Decimal(ob.expected_amount?.toString?.() || 0)
+        .minus(new Decimal(ob.paid_amount?.toString?.() || 0));
+      if (!balance.gt(0)) continue;
+      const key = String(ob.participant_id);
+      const entry = byMember.get(key) || { obligations: [], outstanding: new Decimal(0), oldest: 0 };
+      entry.obligations.push(ob);
+      entry.outstanding = entry.outstanding.plus(balance);
+      entry.oldest = Math.max(entry.oldest, Math.floor((now - new Date(ob.due_date)) / DAY_MS));
+      byMember.set(key, entry);
+    }
+
+    let reminded = 0;
+    let alreadySent = 0;
+    const kes = (d) => `KES ${d.toFixed(2)}`;
+
+    for (const [participantId, entry] of byMember) {
+      const claimed = [];
+      for (const ob of entry.obligations) {
+        const res = await ContributionObligation.updateOne(
+          { _id: ob._id, 'reminder_log.kind': { $ne: kind } },
+          { $push: { reminder_log: { kind, sent_at: now } } }
+        );
+        if ((res.modifiedCount ?? res.nModified ?? 0) === 1) claimed.push(ob._id);
+      }
+      if (!claimed.length) { alreadySent += 1; continue; }
+
+      try {
+        const notification = await notificationService.createNotification({
+          chamaId,
+          recipientMembershipId: participantId,
+          notificationType: 'CONTRIBUTION_OVERDUE',
+          title: 'Contribution arrears reminder',
+          message: `You have ${kes(entry.outstanding)} in overdue contributions (${entry.obligations.length} item${entry.obligations.length === 1 ? '' : 's'}), oldest ${entry.oldest} day${entry.oldest === 1 ? '' : 's'} overdue. Please clear them to remain in good standing.`,
+          metadata: {
+            arrears_amount: entry.outstanding.toFixed(2),
+            obligation_count: entry.obligations.length,
+            oldest_days_overdue: entry.oldest,
+            reminder_month: monthKey,
+          },
+          relatedEntityType: 'Chama',
+          relatedEntityId: chamaId,
+          actionUrl: `/workspace/${chamaId}/my-chama`,
+          actionText: 'View my contributions',
+          priority: 'high',
+          requiresAction: true,
+          sentBy: userId,
+          eventSource: 'burial_arrears_reminder',
+        });
+        if (notification) reminded += 1;
+        else {
+          await ContributionObligation.updateMany(
+            { _id: { $in: claimed } },
+            { $pull: { reminder_log: { kind } } }
+          );
+          alreadySent += 1;
+        }
+      } catch (err) {
+        await ContributionObligation.updateMany(
+          { _id: { $in: claimed } },
+          { $pull: { reminder_log: { kind } } }
+        ).catch(() => {});
+        console.warn(`[burialChama] arrears reminder failed for ${participantId}:`, err.message);
+      }
+    }
+
+    return { month: monthKey, reminded, already_sent: alreadySent, members_in_arrears: byMember.size };
+  }
+
+  /**
+   * Freeze the decision-relevant profile configuration onto a case so the
+   * policy version used at assessment survives later profile edits.
+   */
+  static buildPolicySnapshot(profile) {
+    const KEYS = [
+      'membership_model', 'funding_rules', 'family_rules', 'exit_policy',
+      'membership_classes', 'contribution_components', 'joining_rules',
+      'waiting_period_rules', 'beneficiary_categories', 'grace_period_rules',
+      'penalty_policy', 'arrears_policy', 'contribution_rules',
+      'eligibility_rules', 'claim_rules', 'approval_rules', 'committee_rules',
+      'payment_rules',
+    ];
+    const obj = typeof profile?.toObject === 'function' ? profile.toObject() : (profile || {});
+    const config = {};
+    for (const key of KEYS) {
+      if (obj[key] !== undefined) config[key] = obj[key];
+    }
+    return {
+      profile_id: obj._id || null,
+      profile_version: obj.version || 1,
+      snapshotted_at: new Date(),
+      config,
+    };
   }
 
   /**

@@ -45,6 +45,8 @@ import {
   legacyCategoryOf,
 } from '../../constants/contributionBehavior.constants.js';
 import { ensurePlanLedgerAccount, syncPlanLedgerAccountName } from './planLedgerAccount.service.js';
+import approvalService from '../approval/index.js';
+import ApprovalRequest from '../../models/ApprovalRequest.js';
 import { cleanLatePenalty, applyLatePenaltiesForPlan, latePenaltyView } from './planPenalty.service.js';
 import { templateByKey, CHAMA_TEMPLATES } from '../../constants/chamaTemplates.constants.js';
 import {
@@ -143,40 +145,52 @@ export const periodFields = (period) => ({
  * Idempotent: the (plan, participant, period_start, period_end) unique index
  * makes a duplicate insert a no-op, and we also skip what already exists.
  */
-export const generateObligationsForPlan = async ({ plan, fy, now = new Date() }) => {
-  const result = { created: 0, periods: 0, skipped: null };
-  if (!isCalendarAligned(plan) || plan.status !== 'active') {
-    result.skipped = 'not_aligned_or_inactive';
-    return result;
+/**
+ * The shared core of obligation generation AND preview: works out which
+ * periods are open, which members owe, and what each owes - returning plain
+ * doc objects. `planView` may be a Mongoose doc or a plain object (the preview
+ * passes a patched clone). Nothing is written here.
+ */
+const collectObligationDocs = async ({ planView, fy, now = new Date(), skipExisting = true }) => {
+  const out = { docs: [], periods: [], members: [], skipped: null };
+  const plan = planView?.toObject ? planView.toObject() : planView;
+
+  if (!isCalendarAligned(plan)) {
+    out.skipped = 'not_aligned';
+    return out;
   }
   const amount = planAmount(plan);
   if (!amount) {
-    result.skipped = 'no_amount';
-    return result;
+    out.skipped = 'no_amount';
+    return out;
   }
 
   // Periods that opened while the plan was paused are never billed.
   const skipKeys = new Set(plan.paused_period_keys || []);
   const periods = periodsForPlan({ plan, fy, upTo: now }).filter((p) => !skipKeys.has(p.key));
-  result.periods = periods.length;
-  if (!periods.length) return result;
+  out.periods = periods;
+  if (!periods.length) return out;
 
   const memberFilter = { chama_id: plan.owner_id, status: 'active' };
   if (plan.applies_to?.mode === 'selected') memberFilter._id = { $in: plan.applies_to.participant_ids };
   const members = await ChamaMembership.find(memberFilter)
-    .select('_id joined_at createdAt')
+    .select('_id user_id joined_at createdAt')
+    .populate('user_id', 'name first_name last_name')
     .lean();
-  if (!members.length) return result;
+  out.members = members;
+  if (!members.length) return out;
 
-  const existing = await ContributionObligation.find({
-    plan_id: plan._id,
-    period_key: { $in: periods.map((p) => p.key) },
-  })
-    .select('participant_id period_key')
-    .lean();
-  const have = new Set(existing.map((o) => `${o.participant_id}|${o.period_key}`));
+  let have = new Set();
+  if (skipExisting) {
+    const existing = await ContributionObligation.find({
+      plan_id: plan._id,
+      period_key: { $in: periods.map((p) => p.key) },
+    })
+      .select('participant_id period_key')
+      .lean();
+    have = new Set(existing.map((o) => `${o.participant_id}|${o.period_key}`));
+  }
 
-  const docs = [];
   for (const period of periods) {
     for (const member of members) {
       // Someone who joined after this period ended never owed it.
@@ -186,22 +200,44 @@ export const generateObligationsForPlan = async ({ plan, fy, now = new Date() })
       const owed = memberAmountFor(plan, member._id, period, amount);
       if (owed.isZero()) continue; // a custom amount of 0 exempts this member
 
-      docs.push({
-        plan_id: plan._id,
-        owner_type: 'Chama',
-        owner_id: plan.owner_id,
-        participant_type: 'ChamaMembership',
-        participant_id: member._id,
-        expected_amount: money(owed),
-        paid_amount: 0,
-        currency: plan.currency || 'KES',
-        status: 'pending',
-        notes: `${plan.name} - ${period.label}`,
-        ...periodFields(period),
+      out.docs.push({
+        member,
+        period,
+        owed,
+        doc: {
+          plan_id: plan._id,
+          owner_type: 'Chama',
+          owner_id: plan.owner_id,
+          participant_type: 'ChamaMembership',
+          participant_id: member._id,
+          expected_amount: money(owed),
+          paid_amount: 0,
+          currency: plan.currency || 'KES',
+          status: 'pending',
+          notes: `${plan.name} - ${period.label}`,
+          ...periodFields(period),
+        },
       });
     }
   }
+  return out;
+};
 
+export const generateObligationsForPlan = async ({ plan, fy, now = new Date() }) => {
+  const result = { created: 0, periods: 0, skipped: null };
+  if (plan.status !== 'active') {
+    result.skipped = 'inactive';
+    return result;
+  }
+
+  const collected = await collectObligationDocs({ planView: plan, fy, now, skipExisting: true });
+  result.periods = collected.periods.length;
+  if (collected.skipped) {
+    result.skipped = collected.skipped;
+    return result;
+  }
+
+  const docs = collected.docs.map((d) => d.doc);
   if (docs.length) {
     try {
       const inserted = await ContributionObligation.insertMany(docs, { ordered: false });
@@ -215,6 +251,93 @@ export const generateObligationsForPlan = async ({ plan, fy, now = new Date() })
     }
   }
   return result;
+};
+
+/**
+ * Dry-run of what the schedule WOULD bill - used by leadership before
+ * confirming a change. `patch` may carry { amount, applies_to,
+ * member_amount_overrides } (already cleaned/validated) to preview a
+ * hypothetical rule instead of the saved one. Writes nothing.
+ */
+export const previewPlanObligations = async ({ chamaId, planId, body = {}, now = new Date() }) => {
+  if (!isObjectId(planId)) throw new AppError('Invalid contribution.', 400);
+  const plan = await ContributionPlan.findOne({ _id: planId, owner_type: 'Chama', owner_id: chamaId });
+  if (!plan) throw new AppError('Contribution not found in this chama.', 404);
+  if (['archived', 'cancelled', 'completed'].includes(plan.status)) {
+    throw new AppError(`A ${plan.status} contribution has no schedule to preview.`, 409);
+  }
+  const fy = await getActiveYear(chamaId, now);
+  if (!fy) throw new AppError('Set the financial year first - contributions are scheduled inside it.', 409);
+
+  const base = plan.toObject ? plan.toObject() : plan;
+  const patch = {};
+
+  if (body.amount !== undefined) {
+    const amount = Number(body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new AppError('Enter the amount each member pays per period.', 400);
+    patch.amount = money(D(amount));
+  }
+  const appliesTo = await cleanAppliesTo(chamaId, body.applies_to);
+  if (appliesTo) patch.applies_to = appliesTo;
+  const overrides = await cleanOverrides(chamaId, body.member_amount_overrides);
+  if (overrides) patch.member_amount_overrides = overrides;
+
+  const planView = { ...base, ...patch };
+  const collected = await collectObligationDocs({ planView, fy, now, skipExisting: false });
+  if (collected.skipped === 'not_aligned') {
+    throw new AppError('Only calendar-aligned contributions have scheduled dues to preview.', 400);
+  }
+
+  // Per-member rollup: who pays what across the opened periods.
+  const byMember = new Map();
+  for (const row of collected.docs) {
+    const key = String(row.member._id);
+    if (!byMember.has(key)) {
+      byMember.set(key, {
+        membership_id: row.member._id,
+        name: row.member.user_id?.name || [row.member.user_id?.first_name, row.member.user_id?.last_name].filter(Boolean).join(' ') || 'Member',
+        periods: [],
+        total: D(0),
+      });
+    }
+    const entry = byMember.get(key);
+    entry.periods.push({
+      period_key: row.period.key,
+      label: row.period.label,
+      due_date: row.period.due_date,
+      amount: money(row.owed),
+      is_current: row.period.start <= now && now < row.period.end,
+    });
+    entry.total = entry.total.plus(row.owed);
+  }
+
+  const members = [...byMember.values()]
+    .map((m) => ({ ...m, total: money(m.total) }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  const grandTotal = members.reduce((sum, m) => sum.plus(D(m.total)), D(0));
+  const currentPeriod = collected.periods.find((p) => p.start <= now && now < p.end) || null;
+
+  return {
+    plan: { id: plan._id, name: plan.name, status: plan.status, hypothetical: Object.keys(patch).length > 0 },
+    financial_year: { id: fy._id, label: fy.label || null, start_date: fy.start_date, end_date: fy.end_date },
+    periods: collected.periods.map((p) => ({
+      key: p.key,
+      label: p.label,
+      start: p.start,
+      end: p.end,
+      due_date: p.due_date,
+      is_current: p.start <= now && now < p.end,
+    })),
+    current_period_key: currentPeriod?.key || null,
+    members,
+    totals: {
+      members: members.length,
+      periods: collected.periods.length,
+      obligations: collected.docs.length,
+      grand_total: money(grandTotal),
+    },
+  };
 };
 
 /** Flip pending / partially-paid obligations past due date + grace to overdue. */
@@ -887,6 +1010,7 @@ export const configureSchedule = async ({ chamaId, planId, actorUserId, body }) 
   if (timingsChanged) {
     plan.schedule.timings_reset_at = now;
     plan.schedule.timings_reset_by = actorUserId;
+    plan.material_change = { changed_at: now, changed_by: actorUserId, fields: ['schedule'] };
   }
   plan.updated_by = actorUserId;
   await plan.save();
@@ -1138,6 +1262,18 @@ export const updatePlanDetails = async ({ chamaId, planId, actorUserId, body }) 
     }
   }
 
+  // Stamp the member-visible "rule changed" marker only for changes that
+  // move money (amount, audience, per-member amounts, penalties) - cosmetic
+  // edits like name/colour don't count.
+  const materialFields = [];
+  if (amountChanged) materialFields.push('amount');
+  if (body.late_penalty !== undefined) materialFields.push('late_penalty');
+  if (body.applies_to !== undefined) materialFields.push('applies_to');
+  if (overridesChanged) materialFields.push('member_amount_overrides');
+  if (materialFields.length) {
+    plan.material_change = { changed_at: now, changed_by: actorUserId, fields: materialFields };
+  }
+
   plan.updated_by = actorUserId;
   await plan.save();
 
@@ -1292,6 +1428,13 @@ const planHeader = (plan) => ({
   end_month: plan.end_date ? monthKeyOfDate(plan.end_date) : null,
   can_align: cadenceOf(plan) !== null,
   schedule: scheduleView(plan),
+  // A rule change waiting on officer sign-off (CONTRIBUTION_PLAN_CHANGE).
+  pending_change: plan.pending_change?.status === 'pending'
+    ? {
+        requested_at: plan.pending_change.requested_at,
+        fields: plan.pending_change.body ? Object.keys(plan.pending_change.body) : [],
+      }
+    : null,
 });
 
 const yearView = (fy) =>
@@ -1849,6 +1992,154 @@ export const getMemberCalendar = async ({ chamaId, membership, yearId = null, no
 };
 
 /** One plain-English line for the member's timings card: "MGR starts in March, due by the 5th". */
+// ============================================================================
+// APPROVAL-GATED RULE CHANGES
+// ============================================================================
+//
+// Sensitive rule changes (amount, audience, per-member amounts, late
+// penalties, schedule timings) can be sent for sign-off instead of applied
+// immediately. The proposed patch waits on plan.pending_change until the
+// ApprovalRequest is decided; handlePlanChangeDecision (called from
+// approval.service's submitSignoff) applies or discards it. Cosmetic edits
+// (name, description, colour) never need this - updatePlanDetails applies
+// them directly.
+// ============================================================================
+
+const APPROVABLE_FIELDS = [
+  'amount',
+  'amount_mode',
+  'applies_to',
+  'member_amount_overrides',
+  'late_penalty',
+  'due_day',
+  'grace_days',
+  'reminder_days_before',
+  'aligned_to_calendar',
+  'start_month',
+  'end_month',
+  'category',
+  'behavior',
+];
+
+const loadApprovablePlan = async ({ chamaId, planId }) => {
+  if (!isObjectId(planId)) throw new AppError('Invalid contribution.', 400);
+  const plan = await ContributionPlan.findOne({ _id: planId, owner_type: 'Chama', owner_id: chamaId });
+  if (!plan) throw new AppError('Contribution not found in this chama.', 404);
+  if (plan.status === 'archived') throw new AppError('This contribution is archived.', 409);
+  if (['cancelled', 'completed'].includes(plan.status)) {
+    throw new AppError(`A ${plan.status} contribution cannot be changed.`, 409);
+  }
+  return plan;
+};
+
+export const proposePlanChange = async ({ chamaId, planId, actorMembership, body = {} }) => {
+  const plan = await loadApprovablePlan({ chamaId, planId });
+
+  const patch = {};
+  for (const key of APPROVABLE_FIELDS) {
+    if (body[key] !== undefined) patch[key] = body[key];
+  }
+  if (!Object.keys(patch).length) {
+    throw new AppError('Nothing to send for approval - only rule fields (amount, audience, penalties, schedule) can be proposed.', 400);
+  }
+
+  // One pending change at a time. A stale marker whose approval request is
+  // no longer pending (expired/cancelled elsewhere) is retired first.
+  if (plan.pending_change?.status === 'pending' && plan.pending_change.approval_request_id) {
+    const existing = await ApprovalRequest.findById(plan.pending_change.approval_request_id).select('status').lean();
+    if (existing?.status === 'pending') {
+      throw new AppError('This contribution already has a rule change awaiting approval.', 409);
+    }
+    plan.pending_change.status = 'cancelled';
+  }
+
+  const fields = Object.keys(patch);
+  const approvalRequest = await approvalService.createRequest({
+    chamaId,
+    resourceType: 'CONTRIBUTION_PLAN_CHANGE',
+    resourceId: plan._id,
+    action: 'UPDATE_RULES',
+    title: `Rule change for "${plan.name}"`,
+    description: `Proposed changes to: ${fields.join(', ')}`,
+    initiatedByMembershipId: actorMembership._id,
+    requiredApprovals: 1,
+    eligibleRoles: ['chairperson', 'treasurer', 'secretary'],
+    allowInitiatorApproval: false,
+    expiresAt: new Date(Date.now() + 7 * DAY_MS),
+    metadata: { plan_name: plan.name, fields },
+  });
+
+  plan.pending_change = {
+    body: patch,
+    requested_by_membership: actorMembership._id,
+    requested_by_user: actorMembership.user_id || null,
+    requested_at: new Date(),
+    approval_request_id: approvalRequest._id,
+    status: 'pending',
+    error: '',
+  };
+  plan.updated_by = actorMembership.user_id || null;
+  await plan.save();
+
+  return { plan, approvalRequest, fields };
+};
+
+/**
+ * Called by approval.service.submitSignoff when a CONTRIBUTION_PLAN_CHANGE
+ * request reaches a final decision. Applies the stored patch through the
+ * normal update path (re-validated, audit-logged, obligations repriced from
+ * the next open period) or marks it rejected.
+ */
+export const handlePlanChangeDecision = async (request) => {
+  const plan = await ContributionPlan.findById(request.resource_id);
+  const pending = plan?.pending_change;
+  if (!plan || !pending || String(pending.approval_request_id) !== String(request._id)) return;
+
+  if (request.status === 'rejected') {
+    pending.status = 'rejected';
+    await plan.save();
+    return;
+  }
+  if (request.status !== 'approved') return;
+
+  const { body, requested_by_user } = pending;
+  try {
+    // Schedule fields live on a different write path (configureSchedule
+    // reprices/reschedules open obligations); everything else goes through
+    // updatePlanDetails. Splitting here keeps an approved patch faithful
+    // to what was proposed instead of silently dropping timing changes.
+    const SCHEDULE_KEYS = ['due_day', 'grace_days', 'reminder_days_before', 'aligned_to_calendar', 'start_month', 'end_month', 'category'];
+    const schedulePatch = {};
+    const detailsPatch = {};
+    for (const [k, v] of Object.entries(body)) {
+      (SCHEDULE_KEYS.includes(k) ? schedulePatch : detailsPatch)[k] = v;
+    }
+    if (Object.keys(detailsPatch).length) {
+      await updatePlanDetails({
+        chamaId: plan.owner_id,
+        planId: plan._id,
+        actorUserId: requested_by_user,
+        body: detailsPatch,
+      });
+    }
+    if (Object.keys(schedulePatch).length) {
+      await configureSchedule({
+        chamaId: plan.owner_id,
+        planId: plan._id,
+        actorUserId: requested_by_user,
+        body: schedulePatch,
+      });
+    }
+    pending.status = 'applied';
+    pending.error = '';
+  } catch (err) {
+    pending.status = 'failed';
+    pending.error = String(err?.message || err).slice(0, 500);
+    console.error(`[contributionCalendar] Approved plan change failed for ${plan._id}:`, err);
+  }
+  await plan.save();
+};
+
 const timingNote = (plan, fy) => {
   const s = scheduleView(plan);
   const cadence = cadenceOf(plan);

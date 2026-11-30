@@ -9,8 +9,11 @@ import {
   PlusCircle,
   Store,
   Banknote,
+  Megaphone,
+  Settings2,
   UserCheck,
   History,
+  Scale,
 } from "lucide-react";
 
 /**
@@ -77,6 +80,12 @@ export function buildAdminNavigation({ category, can, isSuperAdmin, counts = {} 
           icon: ShieldAlert,
           keywords: "fraud risk threats auth signals",
         },
+        can("security") && {
+          to: "/admin/security/operations",
+          label: "Security Operations",
+          icon: ShieldAlert,
+          keywords: "incidents events trust profiles forensic",
+        },
       ],
     },
     {
@@ -109,6 +118,12 @@ export function buildAdminNavigation({ category, can, isSuperAdmin, counts = {} 
           label: "Chama Verification",
           icon: UserCheck,
           keywords: "kyc verify group registration certificate",
+        },
+        can("chamas") && {
+          to: "/admin/disputes",
+          label: "Disputes",
+          icon: Scale,
+          keywords: "mediation cases complaints conflict resolution",
         },
       ],
     },
@@ -151,6 +166,18 @@ export function buildAdminNavigation({ category, can, isSuperAdmin, counts = {} 
           label: "Revenue",
           icon: Banknote,
           keywords: "income billing earnings",
+        },
+        isSuperAdmin && {
+          to: "/admin/broadcast",
+          label: "Broadcast",
+          icon: Megaphone,
+          keywords: "announce notify all members message platform",
+        },
+        isSuperAdmin && {
+          to: "/admin/platform-settings",
+          label: "Platform Settings",
+          icon: Settings2,
+          keywords: "maintenance mode registration export csv settings",
         },
         isSuperAdmin && {
           to: "/admin/sub-admins",

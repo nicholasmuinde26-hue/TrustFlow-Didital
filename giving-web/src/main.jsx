@@ -14,7 +14,7 @@ import './organizer/organizer.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.DEV ? '/' : '/giving'}>
       <OrganizerAuthProvider>
         <Routes>
           {/* Organizer console: sign up, sign in and workspace all live here, never on ChamaManager. */}

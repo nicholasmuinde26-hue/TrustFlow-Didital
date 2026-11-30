@@ -1,6 +1,6 @@
-import * as WorkspaceService
-from "./workspace.service.js";
+import * as WorkspaceService from './workspace.service.js';
 import { getWorkspaceDashboard as getDashboard } from './workspaceDashboard.service.js';
+import { getWorkspaceCapabilitiesService } from './workspaceCapabilities.service.js';
 import { getCatalogForClient } from '../../constants/workspaceModules.constants.js';
 
 export async function getWorkspaces(
@@ -70,4 +70,17 @@ export function getModuleCatalog(req, res) {
         success: true,
         data: getCatalogForClient()
     });
+}
+
+
+export async function getWorkspaceCapabilities(req, res, next) {
+  try {
+    const data = await getWorkspaceCapabilitiesService({
+      workspaceId: req.params.workspaceId,
+      userId: req.user._id,
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
 }

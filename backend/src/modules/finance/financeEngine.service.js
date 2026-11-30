@@ -809,6 +809,22 @@ class FinancialEngine {
 
 
             // ==================================================================
+            // LOAN REPAYMENT
+            // ==================================================================
+            //
+            // Loan GL is posted by Loanrepayment.service.recordRepayment()
+            // (loanAccounting.postRepayment) at the moment the payment is
+            // applied to the schedule - not here. Posting again through a
+            // finance rule would double-count the repayment.
+            // ==================================================================
+
+            if (productType === "loan") {
+
+                return;
+            }
+
+
+            // ==================================================================
             // SAVINGS
             // ==================================================================
 

@@ -15,6 +15,9 @@ import { PAYMENT_PROVIDER } from '../../payment/payment.constants.js';
 import { accountingService, creditMemberWallet } from '../finance/index.js';
 import { toDecimal } from '../../shared/decimal.js';
 import mongoose from 'mongoose';
+import Notification from '../../models/Notification.js';
+import { sendSms, isSmsChannelConfigured } from '../../services/notifications/sms.service.js';
+import { sendWhatsappNotification, isWhatsappChannelConfigured } from '../../services/notifications/whatsapp.service.js';
 
 const OWNER_TYPE = 'Chama';
 const DISBURSEMENT_METHODS = ['cash', 'bank', 'mpesa', 'wallet'];
@@ -290,41 +293,104 @@ class MgrService {
   }
 
   /**
-   * Send payment reminders to unpaid/partial members for the current round
+   * Send payment reminders to unpaid/partial members for the current round.
+   * channels: subset of ['app','sms','whatsapp'] - 'app' always delivers an
+   * in-app notification; sms/whatsapp only fire when the server has those
+   * providers configured (isSmsChannelConfigured/isWhatsappChannelConfigured).
+   * participantId optionally narrows the blast radius to one member.
    */
-  async sendReminders({ roundId, actorUserId }) {
+  async sendReminders({ roundId, actorUserId, channels = ['app'], participantId = null }) {
     const round = await MgrRound.findById(roundId);
     if (!round) throw new Error('Round not found');
 
-    const obligations = await ContributionObligation.find({
+    const wantedChannels = Array.isArray(channels) && channels.length
+      ? channels.filter((c) => ['app', 'sms', 'whatsapp'].includes(c))
+      : ['app'];
+    const deliverApp = wantedChannels.includes('app');
+    const deliverSms = wantedChannels.includes('sms') && isSmsChannelConfigured();
+    const deliverWhatsapp = wantedChannels.includes('whatsapp') && isWhatsappChannelConfigured();
+
+    const obligationFilter = {
       plan_id: round.contribution_plan_id,
       status: { $in: ['pending', 'partially_paid', 'overdue'] },
-    }).populate({
+    };
+    if (participantId) obligationFilter.participant_id = participantId;
+
+    const obligations = await ContributionObligation.find(obligationFilter).populate({
       path: 'participant_id',
       populate: { path: 'user_id', select: 'name phone email' },
     });
 
     const unpaidCount = obligations.length;
+    const message = `Reminder: your MGR contribution for Round #${round.round_number} is due.`;
+    const title = `MGR Round #${round.round_number} payment due`;
 
-    // Record an actual MgrReminder per outstanding obligation so the
-    // dashboard's "Last Reminded" column reflects a real timestamp instead
-    // of always showing "-". (MgrReminder already existed for the legacy
-    // chamaFinance MGR path but was never written to from here.)
+    let deliveredApp = 0;
+    let deliveredSms = 0;
+    let deliveredWhatsapp = 0;
+
     if (unpaidCount > 0) {
-      const message = `Reminder: your MGR contribution for Round #${round.round_number} is due.`;
-      await MgrReminder.insertMany(
-        obligations.map((o) => ({
-          chama_id: round.chama_id,
-          obligation_id: o._id,
-          participant_id: o.participant_id?._id || o.participant_id,
-          channel: 'sms',
-          created_by: actorUserId,
-          message,
-        })),
-        { ordered: false }
-      ).catch((err) => {
-        console.error('[mgr] Failed to record reminders for round', String(round._id), err);
-      });
+      const reminderRows = [];
+      for (const o of obligations) {
+        const membership = o.participant_id;
+        const user = membership?.user_id;
+        const userId = user?._id;
+        const phone = user?.phone || membership?.phone || null;
+        const memberChannels = [];
+
+        if (deliverApp && userId) {
+          try {
+            await Notification.create({
+              user_id: userId,
+              title,
+              message,
+              category: 'mgr_reminder',
+              link: '/mgr',
+              metadata: { type: 'mgr_reminder', round_id: String(round._id), obligation_id: String(o._id) },
+            });
+            deliveredApp += 1;
+            memberChannels.push('app');
+          } catch (err) {
+            console.error('[mgr] in-app reminder failed for user', String(userId), err?.message);
+          }
+        }
+
+        if (deliverSms && phone) {
+          try {
+            await sendSms({ to: phone, message });
+            deliveredSms += 1;
+            memberChannels.push('sms');
+          } catch (err) {
+            console.error('[mgr] SMS reminder failed for', phone, err?.message);
+          }
+        }
+
+        if (deliverWhatsapp && phone) {
+          try {
+            await sendWhatsappNotification({ to: phone, title, message });
+            deliveredWhatsapp += 1;
+            memberChannels.push('whatsapp');
+          } catch (err) {
+            console.error('[mgr] WhatsApp reminder failed for', phone, err?.message);
+          }
+        }
+
+        if (memberChannels.length) {
+          reminderRows.push({
+            chama_id: round.chama_id,
+            obligation_id: o._id,
+            participant_id: membership?._id || o.participant_id,
+            channel: memberChannels.join('+'),
+            created_by: actorUserId,
+            message,
+          });
+        }
+      }
+      if (reminderRows.length) {
+        await MgrReminder.insertMany(reminderRows, { ordered: false }).catch((err) => {
+          console.error('[mgr] Failed to record reminders for round', String(round._id), err);
+        });
+      }
     }
 
     await MgrAuditLog.create({
@@ -333,11 +399,14 @@ class MgrService {
       round_id: round._id,
       actor_id: actorUserId,
       event_type: 'REMINDERS_SENT',
-      summary: `Payment reminders sent to ${unpaidCount} unpaid/partial member(s) for Round #${round.round_number}`,
+      summary: `Payment reminders sent to ${unpaidCount} unpaid/partial member(s) for Round #${round.round_number} via ${wantedChannels.join(', ')}`,
+      details: { channels: wantedChannels, participantId: participantId || null, delivered: { app: deliveredApp, sms: deliveredSms, whatsapp: deliveredWhatsapp } },
     });
 
     return {
       remindedCount: unpaidCount,
+      delivered: { app: deliveredApp, sms: deliveredSms, whatsapp: deliveredWhatsapp },
+      channels: wantedChannels,
       members: obligations.map(o => o.participant_id?.user_id?.name || 'Member'),
     };
   }
@@ -1014,6 +1083,47 @@ class MgrService {
         event_type: 'ROUND_READY_FOR_CONFIRMATION',
         summary: `Round #${round.round_number} interval started; payout recipient confirmation is required`,
       });
+      // Alert the policy creator (usually the treasurer) that the cycle
+      // needs their confirmation - who receives and who's still unpaid.
+      const creatorId = round.policy_id?.created_by;
+      if (creatorId) {
+        Notification.create({
+          user_id: creatorId,
+          title: `MGR Round #${round.round_number} ready`,
+          message: `The ${round.policy_id?.name || 'MGR'} cycle is open. Confirm the payout position and check who hasn't paid.`,
+          category: 'mgr_round',
+          link: '/mgr',
+          metadata: { type: 'mgr_round_ready', round_id: String(round._id), policy_id: String(round.policy_id?._id || round.policy_id) },
+        }).catch((err) => console.error('[mgr] round-ready notification failed', err?.message));
+      }
+    }
+    // "Few days left" alerts - warn the treasurer while the collection
+    // window is still open, once per round (deduped via the audit log).
+    const soonCutoff = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+    const endingSoon = await MgrRound.find({
+      status: { $in: ['collecting', 'target_reached', 'awaiting_confirmation'] },
+      round_end: { $gt: now, $lte: soonCutoff },
+      interval_ended_at: null,
+    }).populate('policy_id', 'created_by name');
+    for (const round of endingSoon) {
+      const already = await MgrAuditLog.exists({ round_id: round._id, event_type: 'ROUND_ENDING_SOON' });
+      if (already) continue;
+      await MgrAuditLog.create({
+        chama_id: round.chama_id, policy_id: round.policy_id?._id || round.policy_id, round_id: round._id,
+        actor_id: round.policy_id?.created_by, event_type: 'ROUND_ENDING_SOON',
+        summary: `Round #${round.round_number} collection window ends within 3 days`,
+      });
+      const creatorId = round.policy_id?.created_by;
+      if (creatorId) {
+        Notification.create({
+          user_id: creatorId,
+          title: `MGR Round #${round.round_number} ending soon`,
+          message: `The collection window closes within 3 days. ${Math.max(0, Number(round.expected_amount) - Number(round.collected_amount))} is still outstanding — remind unpaid members now.`,
+          category: 'mgr_round',
+          link: '/mgr',
+          metadata: { type: 'mgr_round_ending', round_id: String(round._id) },
+        }).catch((err) => console.error('[mgr] round-ending notification failed', err?.message));
+      }
     }
     return { ended: endedRounds.length, awaitingConfirmation: promoted };
   }

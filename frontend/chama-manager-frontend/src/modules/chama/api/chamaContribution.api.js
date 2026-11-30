@@ -32,10 +32,12 @@ const chamaContributionApi = {
 
   // ── Chip in ───────────────────────────────────────────────
 
-  contribute(workspaceId, contributionId, { amount, phone_number }) {
+  contribute(workspaceId, contributionId, { amount, phone_number, payment_method, wallet_pin }) {
     return api.post(`/chamas/${workspaceId}/chama-contributions/${contributionId}/contribute`, {
       amount,
       phone_number,
+      payment_method,
+      wallet_pin,
     });
   },
 

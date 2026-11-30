@@ -214,7 +214,15 @@ export default function ChamaContributionsPage() {
           <ChipInModal
             contribution={c}
             onClose={close}
-            onSubmit={(p) => run(() => chamaContributionApi.contribute(workspaceId, c._id, p), "Check your phone and enter your M-Pesa PIN. It will show here once it goes through.")}
+            onSubmit={async (p) => {
+              await run(
+                () => chamaContributionApi.contribute(workspaceId, c._id, p),
+                p.payment_method === "wallet"
+                  ? `Paid ${money(p.amount)} from your wallet.`
+                  : "Check your phone and enter your M-Pesa PIN. It will show here once it goes through."
+              );
+              if (p.payment_method === "wallet") window.dispatchEvent(new Event("finance:updated"));
+            }}
           />
         );
       case "record_cash":

@@ -41,6 +41,7 @@ import {
   monthLabelOfIndex,
   parseMonthKey,
 } from '../../models/Calendarperiods.js';
+import { syncLinkedFine } from './contributionObligation.service.js';
 import {
   applyCarryForward,
   ensureObligationForPeriod,
@@ -391,6 +392,9 @@ export const applyContributionPayment = async ({ paymentId, session = null, now 
           });
         }
         await ob.save(opts);
+        // Keep the fine register (ChamaFine.paid_amount/status) in step -
+        // this path writes obligations directly, bypassing markPaid.
+        await syncLinkedFine(ob, session);
         progressed = true;
       }
 
@@ -409,6 +413,7 @@ export const applyContributionPayment = async ({ paymentId, session = null, now 
           if (anchor.period_key) anchor.closed_at = anchor.closed_at || now;
         }
         await anchor.save(opts);
+        await syncLinkedFine(anchor, session);
         progressed = true;
 
         if (anchor.period_key && isCalendarAligned(plan)) {

@@ -1,7 +1,8 @@
 import express from 'express';
 
-import { memberContributions, overview, planGrid, myCalendar, createPlan, runNow, listTemplates, pause, resume, archive, restore } from './contributionCalendar.controller.js';
-import { dashboard, myMonth, updateDetails } from './contributionDashboard.controller.js';
+import { memberContributions, overview, planGrid, myCalendar, createPlan, runNow, listTemplates, pause, resume, archive, restore, previewPlan, requestPlanChange } from './contributionCalendar.controller.js';
+import { dashboard, myMonth, myOwed, updateDetails } from './contributionDashboard.controller.js';
+import { obligationReport } from './contributionReport.controller.js';
 import { protect } from '../../middleware/auth.middleware.js';
 import { requireChamaMember, requireChamaTreasurerOrChairperson } from '../../middleware/chama.middleware.js';
 import { requireModule } from '../../middleware/module.middleware.js';
@@ -17,6 +18,9 @@ router.use(protect, requireChamaMember);
 router.get('/me', myCalendar);
 // The same member's records for ONE month (month toggle) plus a year matrix.
 router.get('/me/month', myMonth);
+// The member's aggregated "what I owe" - every unpaid charge across all plans,
+// bucketed due/overdue/under-dispute/upcoming, with payment history.
+router.get('/me/owed', myOwed);
 
 // Leadership-only: the full grid of every plan's obligations across
 // members, per-plan configuration, and the ability to add a new
@@ -27,9 +31,15 @@ router.get('/overview', requireChamaTreasurerOrChairperson, overview);
 router.get('/members', requireModule('contributions'), requireViewAllContributions, memberContributions);
 // Every contribution the chama runs, with figures, for one month.
 router.get('/dashboard', requireChamaTreasurerOrChairperson, dashboard);
+// Assessed vs collected reconciliation for a window - JSON or CSV.
+router.get('/report', requireChamaTreasurerOrChairperson, obligationReport);
 router.get('/plans/:planId/grid', requireChamaTreasurerOrChairperson, planGrid);
 router.post('/plans', requireChamaTreasurerOrChairperson, createPlan);
 router.patch('/plans/:planId/details', requireChamaTreasurerOrChairperson, updateDetails);
+// Dry-run: who will owe what under the current (or a proposed) rule.
+router.post('/plans/:planId/preview', requireChamaTreasurerOrChairperson, previewPlan);
+// Approval-gated rule change: patch waits for officer sign-off.
+router.post('/plans/:planId/change-request', requireChamaTreasurerOrChairperson, requestPlanChange);
 router.post('/run', requireChamaTreasurerOrChairperson, runNow);
 // Template library (pre-fills the new-contribution wizard).
 router.get('/templates', requireChamaTreasurerOrChairperson, listTemplates);

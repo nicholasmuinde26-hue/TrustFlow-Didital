@@ -47,6 +47,21 @@ const adminService = {
 
   stepUpConfig() { return { headers: { 'X-Admin-Step-Up': sessionStorage.getItem('adminStepUpToken') || '' } }; },
 
+  async updateWorkspaceStatus(type, id, status, reason = '') {
+    const { data } = await api.patch(`/admin/entities/${type}/${id}/status`, { status, reason }, this.stepUpConfig());
+    return data;
+  },
+
+  async broadcast(payload) {
+    const { data } = await api.post('/admin/broadcast', payload, this.stepUpConfig());
+    return data;
+  },
+
+  async updateUserStatus(userId, status, reason = '') {
+    const { data } = await api.patch(`/admin/users/${userId}/status`, { status, reason }, this.stepUpConfig());
+    return data.data;
+  },
+
   async promoteSubAdmin(userId, permissions = {}, category = 'operations', notes = '') {
     const { data } = await api.post('/admin/sub-admins', { userId, permissions, category, notes }, this.stepUpConfig());
     return data;
@@ -142,6 +157,43 @@ const adminService = {
   async reviewChamaKyc(chamaId, status, reason) {
     const { data } = await api.post(`/admin/chama-kyc/${chamaId}/review`, { status, reason });
     return data.data;
+  },
+
+  // Platform settings (Super Admin read/write)
+  async getPlatformSettings() {
+    const { data } = await api.get('/admin/platform-settings');
+    return data.data;
+  },
+  async updatePlatformSettings(payload) {
+    const { data } = await api.put('/admin/platform-settings', payload, this.stepUpConfig());
+    return data.data;
+  },
+
+  // Read-only "view as user" — returns a 15-minute impersonation token.
+  async impersonate(userId) {
+    const { data } = await api.post(`/admin/users/${userId}/impersonate`, {}, this.stepUpConfig());
+    return data.data;
+  },
+
+  // Dispute mediation queue
+  async listDisputes(params = {}) {
+    const { data } = await api.get('/admin/disputes', { params });
+    return data.data;
+  },
+  async updateDispute(disputeId, payload) {
+    const { data } = await api.patch(`/admin/disputes/${disputeId}`, payload);
+    return data.data;
+  },
+
+  // CSV exports — download via blob so the auth header is sent.
+  async downloadCsv(path, filename) {
+    const { data } = await api.get(path, { responseType: 'blob' });
+    const url = URL.createObjectURL(new Blob([data], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   },
 };
 

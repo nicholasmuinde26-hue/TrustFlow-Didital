@@ -7,6 +7,7 @@ import UserMenu from "@/shared/components/layout/UserMenu/UserMenu";
 import WorkspaceSwitcher from "@/shared/components/layout/WorkspaceSwitcher/WorkspaceSwitcher";
 import MobileBottomNav from "@/shared/components/layout/MobileBottomNav/MobileBottomNav";
 import BrandMark from "@/shared/components/layout/BrandMark";
+import ImpersonationBanner from "@/shared/components/ImpersonationBanner";
 
 // The shell for the "User Platform" layer — /home (onboarding, only
 // ever seen by a user with zero workspaces), /workspaces (the hub, for
@@ -23,6 +24,7 @@ import BrandMark from "@/shared/components/layout/BrandMark";
 export default function PlatformLayout({ children }) {
   return (
     <div className="min-h-screen bg-[#f5f8f6] dark:bg-obsidian">
+      <ImpersonationBanner />
       <header
         className="
         sticky top-0 z-30 flex h-16 items-center justify-between gap-2

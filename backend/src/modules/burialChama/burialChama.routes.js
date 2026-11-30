@@ -121,6 +121,7 @@ router.post(
 
 router.get('/chama/:chamaId/cases', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.listBurialCases);
 router.get('/cases/:caseId', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getBurialCase);
+router.get('/cases/:caseId/levy-collection', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getCaseLevyCollection);
 router.post('/cases/:caseId/documents', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.addCaseDocuments);
 router.put('/cases/:caseId/documents/:documentId/verify', protect, requireChamaTreasurer, requireModule('burial_welfare'), BurialChamaController.verifyCaseDocument);
 router.put('/cases/:caseId/home-visit', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.recordHomeVisit);
@@ -132,6 +133,18 @@ router.get('/chama/:chamaId/households', protect, requireChamaMember, requireMod
 router.get('/chama/:chamaId/penalty-waivers', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.listPenaltyWaivers);
 router.get('/chama/:chamaId/meetings', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.listMeetingRecords);
 router.get('/chama/:chamaId/coverage/me', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getMyCoverage);
+router.get('/chama/:chamaId/arrears-ageing', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getArrearsAgeing);
+router.post('/chama/:chamaId/arrears/reminders', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.sendArrearsReminders);
+
+// Legacy digitization (paper register → verify → import)
+router.get('/chama/:chamaId/legacy-imports', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.listLegacyImportBatches);
+router.post('/chama/:chamaId/legacy-imports', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.createLegacyImportBatch);
+router.get('/legacy-imports/:batchId', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getLegacyImportBatch);
+router.put('/legacy-imports/:batchId', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.updateLegacyImportBatch);
+router.post('/legacy-imports/:batchId/complete', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.completeLegacyImportBatch);
+router.post('/legacy-imports/:batchId/records', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.addLegacyImportRecord);
+router.put('/legacy-imports/:batchId/records/:recordId', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.updateLegacyImportRecord);
+router.post('/legacy-imports/:batchId/records/:recordId/import', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.importLegacyRecord);
 
 // Create burial case
 router.post(

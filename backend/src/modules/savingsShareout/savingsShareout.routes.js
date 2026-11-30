@@ -14,6 +14,7 @@ import {
   payShareoutItemController,
   cancelShareoutController,
   getSavingsOverviewController,
+  getMySavingsActivityController,
 } from './savingsShareout.controller.js';
 
 import { protect } from '../../middleware/auth.middleware.js';
@@ -44,6 +45,8 @@ router.get('/:id/savings-share-policies', requireChamaMember, requireModule('sav
 // ========================================
 
 router.get('/:id/savings-overview', requireChamaMember, requireModule('savings'), getSavingsOverviewController);
+
+router.get('/:id/savings/activity', requireChamaMember, requireModule('savings'), getMySavingsActivityController);
 
 router.post('/:id/savings-share-policies', requireChamaMember, requireModule('savings_shareout'), requireChamaTreasurerOrChairperson, createPolicyController);
 

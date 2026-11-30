@@ -16,7 +16,7 @@ import {
   getShareoutById,
 } from './savingsShareout.service.js';
 
-import { getSavingsOverview } from './savingsOverview.service.js';
+import { getSavingsOverview, getMySavingsActivity } from './savingsOverview.service.js';
 import AppError from '../../utils/AppError.js';
 
 // ========================================
@@ -186,6 +186,21 @@ export const getSavingsOverviewController = async (req, res, next) => {
     }
     const overview = await getSavingsOverview(req.params.id);
     res.status(200).json({ success: true, data: overview });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ========================================
+// MY SAVINGS ACTIVITY
+// The caller's own deposits into this chama's savings plans.
+// ========================================
+
+export const getMySavingsActivityController = async (req, res, next) => {
+  try {
+    if (!req.membership?._id) throw new AppError('Membership not found', 403);
+    const result = await getMySavingsActivity(req.params.id, req.membership._id);
+    res.status(200).json({ success: true, data: result });
   } catch (error) {
     next(error);
   }
