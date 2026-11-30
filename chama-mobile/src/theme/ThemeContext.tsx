@@ -29,7 +29,7 @@ export function setActiveScheme(scheme: ColorScheme) {
 }
 
 const defaultContextValue: ThemeContextValue = {
-  themeMode: 'system',
+  themeMode: 'light',
   scheme: activeScheme,
   isDark: activeScheme === 'dark',
   colors: activeScheme === 'dark' ? darkTokens : lightTokens,
@@ -41,7 +41,7 @@ export const ThemeContext = createContext<ThemeContextValue>(defaultContextValue
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
-  const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
     SecureStore.getItemAsync(STORAGE_KEY)
@@ -57,6 +57,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           setActiveScheme(resolved);
           try {
             Appearance.setColorScheme(saved === 'system' ? 'auto' : saved);
+          } catch {}
+        } else {
+          // Fresh install with no saved preference: default is light, so pin
+          // native chrome (keyboard, alerts) to light too instead of following
+          // a dark system theme.
+          try {
+            Appearance.setColorScheme('light');
           } catch {}
         }
       })
