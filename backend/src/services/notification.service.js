@@ -11,6 +11,7 @@ import { sendWhatsappNotification, isWhatsappChannelConfigured } from './notific
 import { sendNotificationEmail, isEmailChannelConfigured } from './notifications/email.service.js';
 import env from '../config/env.js';
 import domainEventEmitter from './domainEvent.emitter.js';
+import { isModuleEnabled } from '../constants/workspaceModules.constants.js';
 import {
   sendRealTimeNotification,
   sendToastToUser
@@ -57,6 +58,72 @@ const PERSONAL_EVENTS = new Set([
   'PAYOUT_COMPLETED'
 ]);
 const AUDIENCE_ROLES = new Set(['member', 'beneficiary', 'user']);
+
+// Domain event -> workspace module. A notification about a switched-off
+// module is dropped before recipients are even resolved, so disabling a
+// feature also silences its alerts (jobs are gated separately). Events
+// absent from this map are core - members, books, security - and always
+// deliver.
+const DOMAIN_EVENT_MODULE = {
+  // contributions & member charges
+  CONTRIBUTION_RECEIVED: 'contributions',
+  CONTRIBUTION_MISSED: 'contributions',
+  CONTRIBUTION_OVERDUE: 'contributions',
+  FINE_APPLIED: 'fines',
+  FINE_WAIVED: 'fines',
+  // lending
+  LOAN_SUBMITTED: 'loans',
+  LOAN_APPROVED: 'loans',
+  LOAN_REJECTED: 'loans',
+  LOAN_DISBURSED: 'loans',
+  LOAN_REPAYMENT_RECEIVED: 'loans',
+  LOAN_REPAYMENT_OVERDUE: 'loans',
+  LOAN_REQUIRES_APPROVAL: 'loans',
+  LOAN_REQUIRES_DISBURSEMENT: 'loans',
+  // withdrawals & payouts
+  WITHDRAWAL_REQUESTED: 'withdrawals',
+  WITHDRAWAL_APPROVED: 'withdrawals',
+  WITHDRAWAL_REJECTED: 'withdrawals',
+  WITHDRAWAL_REQUIRES_APPROVAL: 'withdrawals',
+  PAYOUT_CREATED: 'payouts',
+  PAYOUT_COMPLETED: 'payouts',
+  PAYEE_ADDED: 'payouts',
+  PAYEE_PHONE_CHANGED: 'payouts',
+  OUTFLOW_APPROVAL_REQUIRED: 'payouts',
+  // savings
+  SHAREOUT_EXECUTED: 'savings_shareout',
+  // meetings & governance
+  MEETING_SCHEDULED: 'meetings',
+  MEETING_REMINDER: 'meetings',
+  MEETING_STARTED: 'meetings',
+  MEETING_CANCELLED: 'meetings',
+  MINUTES_PUBLISHED: 'meetings',
+  RESOLUTION_CREATED: 'resolutions',
+  RESOLUTION_APPROVED: 'resolutions',
+  RESOLUTION_REJECTED: 'resolutions',
+  ELECTION_OPENED: 'officials',
+  ELECTION_COMPLETED: 'officials',
+  COMMITTEE_APPOINTED: 'committees',
+  POLL_PUBLISHED: 'polls',
+  POLL_CLOSED: 'polls',
+  DISPUTE_RAISED: 'disputes',
+  DISPUTE_UPDATED: 'disputes',
+  // assets & year-end
+  ASSET_ACQUIRED: 'assets',
+  FINANCIAL_YEAR_CLOSED: 'year_end',
+  // burial & welfare
+  MEMBER_DECEASED_REPORTED: 'burial_welfare',
+  BURIAL_CASE_OPENED: 'burial_welfare',
+  BENEFICIARY_CLAIM_SUBMITTED: 'burial_welfare',
+  CLAIM_REQUIRES_VERIFICATION: 'burial_welfare',
+  CLAIM_APPROVED: 'burial_welfare',
+  CLAIM_REJECTED: 'burial_welfare',
+  BENEFIT_PAYMENT_APPROVED: 'burial_welfare',
+  BENEFIT_PAYMENT_DISBURSED: 'burial_welfare',
+  BURIAL_CONTRIBUTION_REQUIRED: 'burial_welfare',
+  EMERGENCY_CONTRIBUTION_OPENED: 'burial_welfare',
+  BURIAL_COVERAGE_CHANGED: 'burial_welfare',
+};
 
 // Group roles don't appear in ROLE_NOTIFICATION_RULES (which is keyed by
 // chama roles). Map them to the closest equivalent for delivery-rule lookup
@@ -294,6 +361,17 @@ class NotificationService {
     eventSource = null
   }) {
     try {
+      // Module gate: a notification about a switched-off feature must not
+      // reach members. One lean lookup per event; unmapped events are core.
+      const moduleKey = DOMAIN_EVENT_MODULE[domainEvent];
+      if (moduleKey && chamaId) {
+        const chama = await Chama.findById(chamaId).select('chama_type workspace_config').lean();
+        if (chama && !isModuleEnabled(chama, moduleKey)) {
+          console.log(`Skipping ${domainEvent}: module "${moduleKey}" is disabled for chama ${chamaId}`);
+          return [];
+        }
+      }
+
       // Get recipients based on domain event and roles
       const recipients = await this.getRecipientsForDomainEvent(domainEvent, chamaId, eventData);
 
@@ -481,7 +559,7 @@ class NotificationService {
    */
   async resolveContact(userId) {
     const [user, prefs] = await Promise.all([
-      User.findById(userId).select('phone email name').lean(),
+      User.findById(userId).select('phone email name ussd_language').lean(),
       NotificationPreference.findOne({ user_id: userId }).select('sms_settings email_settings').lean()
     ]);
     const countryCode = prefs?.sms_settings?.country_code || '+254';
@@ -498,6 +576,8 @@ class NotificationService {
     );
     return {
       name: user?.name || null,
+      // 'sw' members get Kiswahili SMS (receipts etc.); anything else English.
+      language: user?.ussd_language === 'sw' ? 'sw' : 'en',
       sms: smsNumber,
       whatsapp: whatsappNumber,
       email: prefs?.email_settings?.email_address || user?.email || null
@@ -546,9 +626,20 @@ class NotificationService {
     if (!isPersistent) return;
     try {
       const { sendPushToUser } = await import('./notifications/expoPush.service.js');
+      // Action-button categories registered on the device (see
+      // pushNotifications.ts): dues get "Pay now / Later", approvals get
+      // "Review". Anything else stays a plain tap-through.
+      const ntype = String(notification.notification_type || '');
+      const categoryId = /OVERDUE|REMINDER|MISSED/.test(ntype)
+        ? 'payment-due'
+        : /APPROVAL|REQUIRE/.test(ntype)
+          ? 'approval-request'
+          : null;
+
       const result = await sendPushToUser(notification.recipient_user_id, {
         title: notification.title,
         body: notification.message,
+        categoryId,
         data: {
           notificationId: String(notification._id || ''),
           type: notification.notification_type,
@@ -583,7 +674,17 @@ class NotificationService {
       configured: isSmsChannelConfigured,
       send: async (contact) => {
         if (!contact.sms) return null;
-        const body = `${notification.title}: ${notification.message}`.replace(/\s+/g, ' ').trim();
+        // Callers may attach ready-made SMS text in the event metadata —
+        // e.g. bilingual payment receipts (smsMessage / smsMessageSw).
+        // The member's language picks which one goes out.
+        const meta = notification.metadata || {};
+        const preferred =
+          contact.language === 'sw'
+            ? meta.smsMessageSw || meta.smsMessage
+            : meta.smsMessage || meta.smsMessageSw;
+        const body = String(
+          preferred || `${notification.title}: ${notification.message}`
+        ).replace(/\s+/g, ' ').trim();
         const text = body.length > 300 ? `${body.slice(0, 297)}...` : body;
         return sendSms({ to: contact.sms, message: `${text} - VeriCircle` });
       }
@@ -758,6 +859,9 @@ class NotificationService {
       LARGE_TRANSACTION_ALERT: ['treasurer', 'chairperson', 'auditor'],
       MEMBER_EXIT_REQUESTED: ['chairperson', 'treasurer', 'secretary'],
       MEMBER_EXIT_PROCESSED: ['chairperson', 'treasurer', 'secretary'],
+      PAYEE_ADDED: ['chairperson', 'treasurer', 'secretary', 'auditor'],
+      PAYEE_PHONE_CHANGED: ['chairperson', 'treasurer', 'secretary', 'auditor'],
+      OUTFLOW_APPROVAL_REQUIRED: ['chairperson', 'secretary', 'treasurer', 'auditor'],
       // Previously defined but never wired
       MPESA_PAYMENT_FAILED: ['treasurer'],
       MPESA_PAYMENT_SUCCESSFUL: ['treasurer'],
@@ -772,7 +876,7 @@ class NotificationService {
       // action -> attention popup). The secretary just gets the heads-up.
       LOAN_SUBMITTED: ['secretary'],
       LOAN_REQUIRES_APPROVAL: ['chairperson', 'treasurer'],
-      LOAN_REQUIRES_DISBURSEMENT: ['treasurer'],
+      LOAN_REQUIRES_DISBURSEMENT: ['chairperson', 'secretary', 'treasurer', 'auditor', 'committee_member'],
       EXPENSE_REQUIRES_APPROVAL: ['chairperson', 'treasurer'],
       WITHDRAWAL_REQUIRES_APPROVAL: ['chairperson', 'treasurer'],
       ROLE_CHANGE_REQUIRES_APPROVAL: ['chairperson'],
@@ -811,13 +915,16 @@ class NotificationService {
       
       // Burial events
       MEMBER_DECEASED_REPORTED: ['chairperson', 'treasurer', 'committee_member'],
-      BURIAL_CASE_OPENED: ['chairperson', 'treasurer', 'committee_member'],
+      BURIAL_CASE_OPENED: everyone,
       BENEFICIARY_CLAIM_SUBMITTED: ['chairperson', 'treasurer', 'committee_member'],
       CLAIM_APPROVED: ['beneficiary'],
       CLAIM_REJECTED: ['beneficiary'],
       BENEFIT_PAYMENT_DISBURSED: ['beneficiary'],
       BURIAL_CONTRIBUTION_REQUIRED: ['member', 'treasurer', 'secretary', 'chairperson'],
       EMERGENCY_CONTRIBUTION_OPENED: ['member', 'treasurer', 'secretary', 'chairperson'],
+      // Personal cover alert — normally targeted via recipientMembershipIds;
+      // 'member' is only the fallback if a caller forgets to target.
+      BURIAL_COVERAGE_CHANGED: ['member'],
       
       // System events
       SECURITY_ALERT: ['chairperson', 'treasurer'],
@@ -872,6 +979,7 @@ class NotificationService {
       BENEFIT_PAYMENT_DISBURSED: NOTIFICATION_TYPES.BENEFIT_PAYMENT_DISBURSED,
       BURIAL_CONTRIBUTION_REQUIRED: NOTIFICATION_TYPES.BURIAL_CONTRIBUTION_REQUIRED,
       EMERGENCY_CONTRIBUTION_OPENED: NOTIFICATION_TYPES.EMERGENCY_CONTRIBUTION_OPENED,
+      BURIAL_COVERAGE_CHANGED: NOTIFICATION_TYPES.BURIAL_COVERAGE_CHANGED,
       SECURITY_ALERT: NOTIFICATION_TYPES.SECURITY_ALERT,
       NEW_DEVICE_LOGIN: NOTIFICATION_TYPES.NEW_DEVICE_LOGIN,
       PASSWORD_CHANGED: NOTIFICATION_TYPES.PASSWORD_CHANGED,

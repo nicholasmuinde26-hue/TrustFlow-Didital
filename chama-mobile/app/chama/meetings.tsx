@@ -182,7 +182,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     borderRadius: 100,
     backgroundColor: c.white,
     borderWidth: 1,
-    borderColor: c.line,
+    borderColor: '#E8F0EA',
     alignItems: 'center',
   },
   filterTabActive: {
@@ -190,7 +190,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     borderColor: c.green,
   },
   filterTabText: {
-    color: c.muted,
+    color: '#4F6455',
     fontSize: 14,
     fontWeight: '700',
   },
@@ -212,7 +212,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     fontWeight: '700',
   },
   errorHint: {
-    color: c.muted,
+    color: '#4F6455',
     fontSize: 13,
     marginTop: 2,
   },

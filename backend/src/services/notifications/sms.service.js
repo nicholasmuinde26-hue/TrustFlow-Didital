@@ -122,10 +122,20 @@ export const sendSms = async ({ to, message }) => {
 };
 
 export const sendOtpSms = async ({ to, otpCode, expiryMinutes }) => {
+  // Chrome on Android can autofill the code straight from the SMS when
+  // the last line uses the Web OTP format: `@domain #code`. Only added
+  // when APP_URL is configured — the domain must match the site the
+  // user is signing in on.
+  let domain = null;
+  try {
+    domain = env.appUrl ? new URL(env.appUrl).hostname : null;
+  } catch { domain = null; }
+
   const message =
     `${otpCode} is your VeriCircle verification code. ` +
     `It expires in ${expiryMinutes} minute${expiryMinutes === 1 ? '' : 's'}. ` +
-    'Do not share it with anyone.';
+    'Do not share it with anyone.' +
+    (domain ? `\n@${domain} #${otpCode}` : '');
 
   return sendSms({ to, message });
 };

@@ -79,6 +79,18 @@ export default function BurialChamaOverviewPage({ dashboard = {} }) {
   const cases = Array.isArray(burialCases) ? burialCases : [];
   const beneficiaryList = Array.isArray(beneficiaries) ? beneficiaries : [];
 
+  // Officials-only aggregated dashboard — 403s for plain members, so we let
+  // it fail silently and only render the panel when data arrives.
+  const { data: commandCentre } = useQuery({
+    queryKey: ["burial-command-centre", workspaceId],
+    queryFn: async () => {
+      const response = await api.get(`/burial-chama/chama/${workspaceId}/command-centre`);
+      return response.data.data;
+    },
+    enabled: !!workspaceId,
+    retry: false,
+  });
+
   const openCases = cases.filter((c) => OPEN_CASE_STATUSES.includes(c.status));
   const pendingReviewCases = cases.filter((c) => c.status === "reported" || c.status === "under_review");
 
@@ -212,6 +224,146 @@ export default function BurialChamaOverviewPage({ dashboard = {} }) {
           </div>
         </div>
       </div>
+
+      {/* Command Centre — officials only (endpoint 403s for members) */}
+      {commandCentre && (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Membership & cover */}
+          <div className="lg:col-span-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+              <Users size={16} className="text-sky-500" /> Membership &amp; Cover
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{commandCentre.members?.total ?? 0}</p>
+                <p className="text-[11px] font-bold text-slate-400">Total members · {commandCentre.members?.active ?? 0} active</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{commandCentre.cover?.households ?? 0}</p>
+                <p className="text-[11px] font-bold text-slate-400">Households</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{commandCentre.cover?.beneficiaries ?? 0}</p>
+                <p className="text-[11px] font-bold text-slate-400">Beneficiaries</p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                <p className={`text-xl font-black ${commandCentre.cover?.pending_verification > 0 ? "text-amber-600" : "text-slate-900 dark:text-white"}`}>
+                  {commandCentre.cover?.pending_verification ?? 0}
+                </p>
+                <p className="text-[11px] font-bold text-slate-400">Pending verification</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Fund health */}
+          <div className="lg:col-span-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+              <PiggyBank size={16} className="text-emerald-500" /> Fund Health
+            </h2>
+            {commandCentre.fund ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                  <span className="text-xs font-bold text-slate-500">Welfare balance</span>
+                  <span className="text-sm font-black text-slate-900 dark:text-white">{money(commandCentre.fund.welfare_balance)}</span>
+                </div>
+                <div className="flex items-center justify-between rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                  <span className="text-xs font-bold text-slate-500">Available for cases</span>
+                  <span className="text-sm font-black text-emerald-600">{money(commandCentre.fund.available_for_cases)}</span>
+                </div>
+                {commandCentre.fund.below_reserve && (
+                  <div className="flex items-center gap-2 rounded-2xl bg-amber-50 p-3 text-xs font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
+                    <AlertTriangle size={14} /> Fund is below reserve level
+                  </div>
+                )}
+                {commandCentre.fundraising?.active_campaigns > 0 && (
+                  <div className="flex items-center gap-2 rounded-2xl bg-violet-50 p-3 text-xs font-bold text-violet-700 dark:bg-violet-950/40 dark:text-violet-400">
+                    <Megaphone size={14} />
+                    {commandCentre.fundraising.active_campaigns} active campaign{commandCentre.fundraising.active_campaigns > 1 ? "s" : ""} · {money(commandCentre.fundraising.raised)} / {money(commandCentre.fundraising.goal)}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-slate-400">Fund figures unavailable.</p>
+            )}
+          </div>
+
+          {/* Burial ops + attention */}
+          <div className="lg:col-span-4 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+              <HeartPulse size={16} className="text-rose-500" /> Burial Operations
+            </h2>
+            <div className="grid grid-cols-3 gap-2 mb-4">
+              {[
+                ["Total", commandCentre.cases?.total ?? 0, "text-slate-900 dark:text-white"],
+                ["Review", commandCentre.cases?.awaiting_review ?? 0, "text-amber-600"],
+                ["Committee", commandCentre.cases?.committee ?? 0, "text-sky-600"],
+                ["Payout", commandCentre.cases?.payout_pending ?? 0, "text-rose-600"],
+                ["Settled", commandCentre.cases?.settled ?? 0, "text-emerald-600"],
+                ["Open", commandCentre.cases?.open ?? 0, "text-slate-600 dark:text-slate-300"],
+              ].map(([label, value, cls]) => (
+                <div key={label} className="rounded-2xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/40">
+                  <p className={`text-lg font-black ${cls}`}>{value}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</p>
+                </div>
+              ))}
+            </div>
+            {(commandCentre.cases?.attention || []).length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Needs attention</p>
+                {commandCentre.cases.attention.slice(0, 4).map((item) => (
+                  <Link
+                    key={item.case_id}
+                    to={`${base}/burial-cases/${item.case_id}`}
+                    className="flex items-center justify-between rounded-2xl bg-slate-50/70 p-3 hover:bg-slate-100 dark:bg-slate-800/40 dark:hover:bg-slate-800"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                        {item.case_number}{item.deceased_name ? ` · ${item.deceased_name}` : ""}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-400">
+                        {item.stage === "payout" ? "Payout pending" : "Needs review"}
+                        {item.approved_amount != null ? ` · ${money(item.approved_amount)}` : ""}
+                      </p>
+                    </div>
+                    <ChevronRight size={14} className="shrink-0 text-slate-400" />
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs font-medium text-slate-400">Nothing needs attention right now.</p>
+            )}
+          </div>
+
+          {/* Arrears */}
+          {commandCentre.arrears && (
+            <div className="lg:col-span-12 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+                <AlertTriangle size={16} className="text-amber-500" /> Arrears
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-3 mb-4">
+                <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                  <p className="text-xl font-black text-amber-600">{commandCentre.arrears.members_in_arrears ?? 0}</p>
+                  <p className="text-[11px] font-bold text-slate-400">Members in arrears</p>
+                </div>
+                <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/40">
+                  <p className="text-xl font-black text-slate-900 dark:text-white">{money(commandCentre.arrears.total_outstanding)}</p>
+                  <p className="text-[11px] font-bold text-slate-400">Total outstanding</p>
+                </div>
+              </div>
+              {(commandCentre.arrears.top_members || []).length > 0 && (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {commandCentre.arrears.top_members.slice(0, 5).map((m) => (
+                    <div key={m.membership_id} className="flex items-center justify-between py-2.5">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">{m.member_name || "Member"}</span>
+                      <span className="text-xs font-black text-amber-600">{money(m.outstanding)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Middle Grid: Recent Burial Cases & Money Flow */}
       <div className="grid gap-6 lg:grid-cols-12">

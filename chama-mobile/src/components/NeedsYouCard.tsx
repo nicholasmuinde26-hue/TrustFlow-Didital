@@ -36,7 +36,7 @@ export default function NeedsYouCard({ onPress }: Props) {
     enabled: Boolean(workspaceId) && isOfficial(workspace?.role, workspace?.type),
     queryFn: async () =>
       unwrap<PendingCounts>(
-        await api.get(`/workspaces/${workspaceId}/leadership/pending-counts`)
+        await api.get(`/chamas/${workspaceId}/leadership/pending-counts`)
       ),
     staleTime: 60_000,
   });

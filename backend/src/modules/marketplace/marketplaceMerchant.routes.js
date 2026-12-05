@@ -15,11 +15,15 @@ import {
   getSettlements,
 } from "./marketplaceMerchant.controller.js";
 import { protect } from "../../middleware/auth.middleware.js";
+import { requireModuleForBusiness } from "../../middleware/module.middleware.js";
 
 const router = express.Router({ mergeParams: true });
 
 // All merchant portal routes require authentication
 router.use(protect);
+
+// Chama-owned storefronts follow the owning chama's module switches.
+router.use(requireModuleForBusiness("marketplace"));
 
 // Category Enrollments
 router.get("/status", getEnrollmentStatus);

@@ -21,6 +21,16 @@ const toNumber = (value) => {
 
 const kes = (value) => `KES ${toNumber(value).toLocaleString('en-KE')}`;
 
+// SMS receipts go out in the member's language: notification.service picks
+// smsMessageSw when their ussd_language is 'sw', smsMessage otherwise.
+const receiptMessages = (amount, reference) => {
+  const ref = reference ? ` ref ${String(reference).slice(0, 24)}` : '';
+  return {
+    smsMessage: `Payment receipt: ${kes(amount)} received${ref}. Asante.`,
+    smsMessageSw: `Risiti: ${kes(amount)} imepokelewa${ref}. Asante.`
+  };
+};
+
 const describeFailure = (reason) => {
   const text = String(reason || '').trim();
   return text ? text.slice(0, 140) : 'The payment was not completed.';
@@ -42,6 +52,7 @@ export const registerPaymentNotificationHandler = () => {
       if (outcome === 'success') {
         notifyWorkspace('Chama', chamaId, 'MPESA_PAYMENT_SUCCESSFUL', {
           message: `Your payment of ${kes(amount)} was received${reference ? ` (ref ${String(reference).slice(0, 24)})` : ''}. Thank you.`,
+          ...receiptMessages(amount, reference),
           userId: payerUserId,
           amount,
           entityType: 'Payment',

@@ -20,6 +20,7 @@ import ScreenHeader from '../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
 import EmptyState from '../src/components/EmptyState';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { IconChip, SectionHeader, StatusPill } from '../src/components/kit';
 import { useI18n } from '../src/i18n/LanguageContext';
 import PaymentSheet, { type PaymentRequest } from '../src/features/payments/PaymentSheet';
 import { useWalletVisibility, walletActivity } from '../src/features/finance/walletVisibility';
@@ -165,7 +166,7 @@ export default function SavingsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('svcSavings')} subtitle={t('savingsSub')} />
+      <ScreenHeader title={t('svcSavings')} subtitle={t('savingsSub')} assistant />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -198,9 +199,14 @@ export default function SavingsScreen() {
         ) : (
           <>
             {/* Hero: my balance */}
-            <Card style={styles.heroCard}>
-              <Text style={styles.heroLabel}>{t('yourSavingsBalance')}</Text>
-              <Text style={styles.heroAmount}>{fmt(me?.balance ?? 0)}</Text>
+            <View style={styles.heroCard}>
+              <View style={styles.heroRow}>
+                <IconChip icon="wallet" tone="green" size={22} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroLabel}>{t('yourSavingsBalance').toUpperCase()}</Text>
+                  <Text style={styles.heroAmount}>{fmt(me?.balance ?? 0)}</Text>
+                </View>
+              </View>
               <View style={styles.heroMeta}>
                 {myRank ? (
                   <Text style={styles.heroMetaText}>
@@ -211,11 +217,11 @@ export default function SavingsScreen() {
                   {t('groupPool', { amount: fmt(overview?.totals?.total_savings ?? 0) })}
                 </Text>
               </View>
-            </Card>
+            </View>
 
             {/* Activity stats */}
             <Card>
-              <Text style={styles.sectionTitle}>{t('last30Days')}</Text>
+              <SectionHeader title={t('last30Days')} />
               <View style={styles.statGrid}>
                 <View style={styles.statCell}>
                   <Text style={styles.statValue}>{fmt(me?.recent_deposits_30d ?? 0)}</Text>
@@ -235,7 +241,7 @@ export default function SavingsScreen() {
             {/* Growth trend */}
             {growthWindow.length > 0 && (
               <Card>
-                <Text style={styles.sectionTitle}>{t('groupSavings6m')}</Text>
+                <SectionHeader title={t('groupSavings6m')} />
                 <View style={styles.barsRow}>
                   {growthWindow.map((point) => (
                     <View key={point.period} style={styles.barCol}>
@@ -257,7 +263,7 @@ export default function SavingsScreen() {
             {/* Top savers leaderboard */}
             {topSavers.length > 0 && (
               <Card>
-                <Text style={styles.sectionTitle}>{t('topSavers')}</Text>
+                <SectionHeader title={t('topSavers')} />
                 {topSavers.map((member, idx) => {
                   const isMe = String(member.membership_id) === String(membershipId);
                   return (
@@ -278,7 +284,7 @@ export default function SavingsScreen() {
             {/* Recent savings activity */}
             {activityItems.length > 0 && (
               <Card>
-                <Text style={styles.sectionTitle}>{t('savingsActivity')}</Text>
+                <SectionHeader title={t('savingsActivity')} />
                 {activityItems.map((item, idx) => {
                   const pending = ['pending', 'processing'].includes(String(item.status || '').toLowerCase());
                   return (
@@ -295,7 +301,7 @@ export default function SavingsScreen() {
                         </Text>
                         <Text style={styles.saverSub}>{formatDate(item.paid_at)}</Text>
                       </View>
-                      {pending && <Text style={[styles.withdrawStatus, { color: colors.orange }]}>{t('statusProcessing')}</Text>}
+                      {pending && <StatusPill label={t('statusProcessing')} tone="amber" />}
                     </View>
                   );
                 })}
@@ -305,7 +311,7 @@ export default function SavingsScreen() {
             {/* My withdrawal requests */}
             {canWithdraw && isChamaBacked && myWithdrawals.length > 0 && (
               <Card>
-                <Text style={styles.sectionTitle}>{t('myWithdrawals')}</Text>
+                <SectionHeader title={t('myWithdrawals')} />
                 {myWithdrawals.map((w, idx) => (
                   <View key={w._id} style={[styles.saverRow, idx > 0 && { borderTopWidth: 1, borderTopColor: '#eef2ef', paddingTop: 10 }]}>
                     <Ionicons name="arrow-up-circle-outline" size={18} color={colors.muted} />
@@ -316,9 +322,14 @@ export default function SavingsScreen() {
                         {w.reason ? ` · ${w.reason}` : ''}
                       </Text>
                     </View>
-                    <Text style={[styles.withdrawStatus, w.status === 'approved' || w.status === 'paid' ? { color: colors.green } : w.status === 'rejected' || w.status === 'cancelled' ? { color: colors.red } : { color: colors.orange }]}>
-                      {t(WD_STATUS_LABELS[String(w.status || 'pending').toLowerCase()] || 'statusPending')}
-                    </Text>
+                    <StatusPill
+                      label={t(WD_STATUS_LABELS[String(w.status || 'pending').toLowerCase()] || 'statusPending')}
+                      tone={
+                        w.status === 'approved' || w.status === 'paid' ? 'green'
+                        : w.status === 'rejected' || w.status === 'cancelled' ? 'red'
+                        : 'amber'
+                      }
+                    />
                   </View>
                 ))}
               </Card>
@@ -398,30 +409,24 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
   errorCard: { alignItems: 'center', gap: 8, paddingVertical: 24 },
   errorText: { color: c.red, fontSize: 14, textAlign: 'center' },
-  heroCard: { alignItems: 'center', paddingVertical: 26, gap: 6 },
+  heroCard: { backgroundColor: '#0A3F22', borderRadius: 20, padding: 22, gap: 8 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heroLabel: {
-    color: c.muted,
+    color: 'rgba(255,255,255,0.65)',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
   },
-  heroAmount: { color: c.ink, fontSize: 34, fontWeight: '900', letterSpacing: -0.5 },
+  heroAmount: { color: '#fff', fontSize: 30, fontWeight: '900', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
   heroMeta: {
     flexDirection: 'row',
     gap: 16,
     marginTop: 8,
   },
-  heroMetaText: { color: c.muted, fontSize: 12, fontWeight: '700' },
-  sectionTitle: {
-    color: c.muted,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1,
-    marginBottom: 12,
-  },
+  heroMetaText: { color: 'rgba(255,255,255,0.65)', fontSize: 12, fontWeight: '700' },
   statGrid: { flexDirection: 'row', gap: 12 },
   statCell: { flex: 1, gap: 4 },
-  statValue: { color: c.ink, fontSize: 15, fontWeight: '900' },
+  statValue: { color: c.ink, fontSize: 15, fontWeight: '900', fontVariant: ['tabular-nums'] },
   statLabel: { color: c.muted, fontSize: 11, fontWeight: '700' },
   barsRow: {
     flexDirection: 'row',
@@ -464,8 +469,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   rankTextFirst: { color: '#fff' },
   saverName: { flex: 1, color: c.ink, fontSize: 14, fontWeight: '700' },
   saverSub: { color: c.muted, fontSize: 11 },
-  saverAmount: { color: c.ink, fontSize: 14, fontWeight: '900' },
-  withdrawStatus: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+  saverAmount: { color: c.ink, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',

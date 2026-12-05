@@ -7,6 +7,7 @@ import ScreenHeader from '../../src/components/ScreenHeader';
 import { SkeletonListItem } from '../../src/components/LoadingSkeleton';
 import EmptyState from '../../src/components/EmptyState';
 import { Card, colors, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { StatusPill, type ChipTone } from '../../src/components/kit';
 import { useCreateLegacyImportBatch, useLegacyImportBatches } from '../../src/features/burial/hooks';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { ThemeTokens } from '../../src/theme/tokens';
@@ -16,11 +17,11 @@ const SOURCE_TYPES = ['paper_register', 'notebook', 'photos', 'mixed', 'manual']
 const humanize = (value?: string | null) =>
   String(value || '—').replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
 
-const STATUS_COLORS: Record<string, string> = {
-  draft: colors.muted,
-  in_review: colors.orange,
-  completed: colors.green,
-  cancelled: colors.red,
+const STATUS_TONES: Record<string, ChipTone> = {
+  draft: 'teal',
+  in_review: 'amber',
+  completed: 'green',
+  cancelled: 'red',
 };
 
 export default function LegacyImportsScreen() {
@@ -78,7 +79,7 @@ export default function LegacyImportsScreen() {
           <>
             {batches.map((batch) => {
               const counts = batch.record_counts;
-              const statusColor = STATUS_COLORS[batch.status] || colors.muted;
+              const statusTone = STATUS_TONES[batch.status] || 'amber';
               return (
                 <Pressable key={batch._id} onPress={() => router.push(`/chama/legacy-imports/${batch._id}` as any)}>
                   <Card style={styles.batchCard}>
@@ -89,9 +90,7 @@ export default function LegacyImportsScreen() {
                           {humanize(batch.source_type)} · {humanize(batch.status)}
                         </Text>
                       </View>
-                      <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-                        <Text style={[styles.statusText, { color: statusColor }]}>{humanize(batch.status)}</Text>
-                      </View>
+                      <StatusPill label={humanize(batch.status)} tone={statusTone} />
                     </View>
                     <Text style={styles.batchCounts}>
                       {t('importCounts', {
@@ -167,8 +166,6 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   batchTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   batchName: { fontSize: 15, fontWeight: '800', color: c.ink },
   batchMeta: { fontSize: 12, color: c.muted, marginTop: 2, textTransform: 'capitalize' },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100 },
-  statusText: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
   batchCounts: { fontSize: 12, fontWeight: '700', color: c.ink },
   batchDesc: { fontSize: 12, color: c.muted },
   newBatchBtn: {

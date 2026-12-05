@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import axios from 'axios';
+import SHARED_ROLES from '../../../shared/roles.json';
 import api, { unwrap } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 
@@ -33,12 +35,21 @@ export function useWorkspaceCapabilities() {
         return unwrap<WorkspaceCapabilities>(
           await api.get(`/workspaces/${workspaceId}/capabilities`)
         );
-      } catch {
-        // Deny-by-default fallback: view-only actions. Sensitive grants
+      } catch (error) {
+        // A real HTTP response (404/500/…) means the contract broke — surface
+        // it instead of masking it behind a fabricated capability set.
+        if (axios.isAxiosError(error) && error.response) {
+          console.warn(
+            `[capabilities] GET /workspaces/${workspaceId}/capabilities -> ${error.response.status}`
+          );
+          throw error;
+        }
+        // Network failure only (offline, DNS, timeout): deny-by-default
+        // fallback: view-only actions. Sensitive grants
         // (approve_loan, record_contribution…) must come from the real
         // capabilities endpoint — never invented client-side.
         const role = (workspace?.role || 'member').toLowerCase();
-        const isOfficial = ['chairperson', 'treasurer', 'secretary', 'vice_chairperson'].includes(role);
+        const isOfficial = SHARED_ROLES.capabilitiesOfficials.includes(role);
         const modules = workspace?.modules || ['finance_core', 'contributions', 'loans', 'members'];
         const allowedActions = ['view_wallet', 'view_statements', 'pay_contribution_stk'];
         return {
@@ -52,7 +63,9 @@ export function useWorkspaceCapabilities() {
           billing: {
             status: 'active',
             plan: 'standard',
-            isReadOnly: false,
+            // Offline fallback is view-only: mutating capabilities must come
+            // from the authoritative endpoint, never assumed while offline.
+            isReadOnly: true,
           },
           navigation: {
             visibleTabs: ['home', 'money', 'chama', 'inbox', 'me'],

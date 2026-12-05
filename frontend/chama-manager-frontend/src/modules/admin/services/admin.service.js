@@ -185,6 +185,48 @@ const adminService = {
     return data.data;
   },
 
+  // Compliance console — AML alerts, SARs, ODPC breach register
+  async listComplianceAlerts(params = {}) {
+    const { data } = await api.get('/admin/compliance/alerts', { params });
+    return data.data;
+  },
+  async getComplianceAlert(id) {
+    const { data } = await api.get(`/admin/compliance/alerts/${id}`);
+    return data.data;
+  },
+  async updateComplianceAlert(id, payload) {
+    const { data } = await api.patch(`/admin/compliance/alerts/${id}`, payload);
+    return data.data;
+  },
+  async createComplianceAlert(payload) {
+    const { data } = await api.post('/admin/compliance/alerts', payload);
+    return data.data;
+  },
+  async listSars(params = {}) {
+    const { data } = await api.get('/admin/compliance/sars', { params });
+    return data.data;
+  },
+  async createSar(payload) {
+    const { data } = await api.post('/admin/compliance/sars', payload);
+    return data.data;
+  },
+  async updateSar(id, payload) {
+    const { data } = await api.patch(`/admin/compliance/sars/${id}`, payload);
+    return data.data;
+  },
+  async listBreaches(params = {}) {
+    const { data } = await api.get('/admin/compliance/breaches', { params });
+    return data.data;
+  },
+  async createBreach(payload) {
+    const { data } = await api.post('/admin/compliance/breaches', payload);
+    return data.data;
+  },
+  async updateBreach(id, payload) {
+    const { data } = await api.patch(`/admin/compliance/breaches/${id}`, payload);
+    return data.data;
+  },
+
   // CSV exports — download via blob so the auth header is sent.
   async downloadCsv(path, filename) {
     const { data } = await api.get(path, { responseType: 'blob' });

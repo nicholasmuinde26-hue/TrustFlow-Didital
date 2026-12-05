@@ -2,6 +2,7 @@ import { Menu } from "lucide-react";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import SearchBar from "../SearchBar";
 import ThemeToggle from "../ThemeToggle";
+import LanguageToggle from "@/shared/i18n/LanguageToggle";
 import NotificationButton from "../NotificationButton";
 import UserMenu from "../UserMenu";
 import PlanBadge from "@/modules/billing/components/PlanBadge";
@@ -59,6 +60,8 @@ export default function Topbar({ onMenuToggle }) {
         <div className="hidden sm:block"><PlanBadge /></div>
 
         <ThemeToggle />
+
+        <LanguageToggle />
 
         <NotificationButton />
 

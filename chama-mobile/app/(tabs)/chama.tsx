@@ -12,8 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Haptics from '@/src/settings/haptics';
 import { useWorkspace } from '../../src/workspace/WorkspaceContext';
-import { useMobileNav } from '../../src/navigation/useMobileNav';
-import { MobileNavItem } from '../../src/navigation/mobileNavRegistry';
+import { useMobileNav, ResolvedNavItem } from '../../src/navigation/useMobileNav';
 import { useMembers } from '../../src/features/members/hooks';
 import { useMeetings } from '../../src/features/meetings/hooks';
 import { usePolls } from '../../src/features/polls/hooks';
@@ -38,7 +37,7 @@ import { ThemeTokens } from '../../src/theme/tokens';
 const NAV_GROUPS: { titleKey: I18nKey; keys: string[] }[] = [
   { titleKey: 'grpCommunity', keys: ['members', 'officials', 'beneficiaries'] },
   { titleKey: 'grpGovernance', keys: ['meetings', 'polls'] },
-  { titleKey: 'grpServices', keys: ['mgr', 'assets', 'equipment-hire', 'fundraising', 'welfare-cover', 'burial-cases', 'member-statement', 'burial-setup'] },
+  { titleKey: 'grpServices', keys: ['mgr', 'assets', 'equipment-hire', 'fundraising', 'welfare-cover', 'burial-cases', 'member-statement', 'legacy-imports', 'burial-setup'] },
   { titleKey: 'grpTrust', keys: ['trust-score', 'disputes'] },
 ];
 
@@ -49,6 +48,7 @@ function ChamaScreenInner() {
 
   const [search, setSearch] = useState('');
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   // Live queries for dashboard metrics
   const membersQuery = useMembers();
@@ -103,7 +103,7 @@ function ChamaScreenInner() {
   }, [all]);
 
   const byKey = useMemo(() => {
-    const map = new Map<string, MobileNavItem>();
+    const map = new Map<string, ResolvedNavItem>();
     availableItems.forEach(item => map.set(item.key, item));
     return map;
   }, [availableItems]);
@@ -114,12 +114,12 @@ function ChamaScreenInner() {
       ...group,
       items: group.keys
         .map(key => byKey.get(key))
-        .filter((item): item is MobileNavItem => Boolean(item))
+        .filter((item): item is ResolvedNavItem => Boolean(item))
         .filter(item => !q || item.label.toLowerCase().includes(q)),
     })).filter(group => group.items.length > 0);
   }, [byKey, q]);
 
-  const handleRowPress = async (item: MobileNavItem) => {
+  const handleRowPress = async (item: ResolvedNavItem) => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     } catch {}
@@ -154,6 +154,9 @@ function ChamaScreenInner() {
         break;
       case 'member-statement':
         router.push('/chama/member-statement' as any);
+        break;
+      case 'legacy-imports':
+        router.push('/chama/legacy-imports' as any);
         break;
       case 'burial-cases':
         router.push('/chama/burial-cases' as any);
@@ -211,6 +214,7 @@ function ChamaScreenInner() {
             </Pressable>
 
             <View style={styles.roleBadge}>
+              <Ionicons name="checkmark-circle" size={13} color="#0F6B26" />
               <Text style={styles.roleText}>{role}</Text>
             </View>
           </View>
@@ -259,9 +263,20 @@ function ChamaScreenInner() {
             <EmptyState icon="search-outline" title={t('nothingFound')} description={t('tryDifferentSearch')} />
           )}
 
-          {groups.map((group) => (
+          {groups.map((group) => {
+            const isCollapsed = Boolean(collapsed[group.titleKey] && !q);
+            return (
             <View key={group.titleKey} style={styles.groupSection}>
-              <Text style={styles.sectionLabel}>{t(group.titleKey)}</Text>
+              <Pressable
+                style={styles.sectionLabelRow}
+                onPress={() => setCollapsed(prev => ({ ...prev, [group.titleKey]: !prev[group.titleKey] }))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !isCollapsed }}
+              >
+                <Text style={styles.sectionLabel}>{t(group.titleKey)}</Text>
+                <Ionicons name={isCollapsed ? 'chevron-down' : 'chevron-up'} size={14} color="#4F6455" />
+              </Pressable>
+              {!isCollapsed && (
               <View style={styles.listCard}>
                 {group.items.map((item, idx) => {
                   const sub = getSubtitle(item.key);
@@ -283,18 +298,29 @@ function ChamaScreenInner() {
                   );
                 })}
               </View>
+              )}
             </View>
-          ))}
+            );
+          })}
 
           {/* Trust & Accountability Cryptographic Log Section */}
           <TrustAuditSection />
 
-          {/* Web Continuation Deep Links */}
-          <ContinueOnWebCard
-            title={t('ledgerTitle')}
-            description={t('ledgerDesc')}
-            url={`https://app.chamamanager.co.ke/workspace/${activeWorkspace?._id || activeWorkspace?.id}/finance/ledger`}
-          />
+          {/* General ledger — full double-entry books, officials only */}
+          {isOfficial && (
+            <Pressable
+              style={({ pressed }) => [styles.webToolCard, pressed && { opacity: 0.85 }]}
+              onPress={() => router.push('/ledger')}
+              accessibilityRole="button"
+            >
+              <Ionicons name="book-outline" size={20} color={colors.green} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.webToolTitle}>{t('ledgerTitle')}</Text>
+                <Text style={styles.webToolDesc}>{t('ledgerDesc')}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+            </Pressable>
+          )}
         </ScrollView>
       </Screen>
 
@@ -305,6 +331,19 @@ function ChamaScreenInner() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
+  webToolCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: c.white,
+    borderWidth: 1,
+    borderColor: c.line,
+    borderRadius: 16,
+    padding: 14,
+    marginHorizontal: 16,
+  },
+  webToolTitle: { color: c.ink, fontSize: 14, fontWeight: '800' },
+  webToolDesc: { color: c.muted, fontSize: 12, marginTop: 2 },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -325,22 +364,25 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     letterSpacing: -0.4,
   },
   roleBadge: {
-    backgroundColor: c.mint,
-    borderRadius: 100,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DDF1E1',
+    borderRadius: 14,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
   },
   roleText: {
-    color: c.green,
+    color: '#0F6B26',
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '700',
     textTransform: 'capitalize',
   },
   manageCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#7c3aed',
+    backgroundColor: '#0A3F22',
     padding: 16,
     borderRadius: 20,
   },
@@ -385,11 +427,10 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     backgroundColor: c.white,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: c.line,
-    paddingHorizontal: 14,
-    minHeight: 48,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    minHeight: 50,
+    shadowColor: '#0A3F22', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2,
   },
   searchInput: {
     flex: 1,
@@ -400,19 +441,25 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   groupSection: {
     gap: 8,
   },
+  sectionLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingRight: 4,
+  },
   sectionLabel: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '700',
     letterSpacing: 1,
-    color: c.muted,
+    color: '#4F6455',
     paddingLeft: 4,
+    textTransform: 'uppercase',
   },
   listCard: {
     backgroundColor: c.white,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: c.line,
+    borderRadius: 20,
     overflow: 'hidden',
+    shadowColor: '#0A3F22', shadowOpacity: 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2,
   },
   navRow: {
     flexDirection: 'row',
@@ -486,7 +533,7 @@ const GROUP_SUBTITLE_KEYS: Record<string, I18nKey> = {
 function ContributionGroupScreen() {
   const { t } = useI18n();
   const { all } = useMobileNav();
-  const { role, type, activeWorkspace } = useWorkspace();
+  const { role, type } = useWorkspace();
   // Audit logs are organizer-only on the backend (requireGroupAuditAccess).
   const isOrganizer = type === 'contribution-group' && role === 'organizer';
 
@@ -496,10 +543,10 @@ function ContributionGroupScreen() {
     ...group,
     items: group.keys
       .map((key) => items.find((i) => i.key === key))
-      .filter((item): item is MobileNavItem => Boolean(item)),
+      .filter((item): item is ResolvedNavItem => Boolean(item)),
   })).filter((group) => group.items.length > 0);
 
-  const onPress = (item: MobileNavItem) => {
+  const onPress = (item: ResolvedNavItem) => {
     switch (item.key) {
       case 'group-members':
         router.push('/chama/members' as any);
@@ -567,14 +614,20 @@ function ContributionGroupScreen() {
           </View>
         ))}
 
-        {/* Organizer tools that are deeper on web — record contributions,
-            fund management and reminders live in the workspace finance pages. */}
+        {/* Organizer tools — record contributions for members in person. */}
         {isOrganizer && (
-          <ContinueOnWebCard
-            title={t('groupWebToolsTitle')}
-            description={t('groupWebToolsDesc')}
-            url={`https://app.chamamanager.co.ke/workspace/${activeWorkspace?._id || activeWorkspace?.id}/finance/record-contribution`}
-          />
+          <Pressable
+            style={({ pressed }) => [styles.webToolCard, pressed && { opacity: 0.85 }]}
+            onPress={() => router.push('/record-contribution')}
+            accessibilityRole="button"
+          >
+            <Ionicons name="cash-outline" size={20} color={colors.green} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.webToolTitle}>{t('recordContribution')}</Text>
+              <Text style={styles.webToolDesc}>{t('rcSub')}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+          </Pressable>
         )}
       </ScrollView>
     </Screen>
@@ -583,13 +636,13 @@ function ContributionGroupScreen() {
 
 // ── Business shell ──────────────────────────────────────────────────────
 // Mirrors the web business workspace: trading dashboard plus sales,
-// expenses, inventory and the customer/supplier directories. POS, kitchen,
-// rentals, marketplace and staff settings stay web-only (ContinueOnWebCard
-// on the dashboard points there).
+// expenses, inventory, kitchen tickets, rentals and staff. Marketplace
+// publishing lives on the inventory screen; deeper settings stay web-only
+// (ContinueOnWebCard on the dashboard points there).
 const BUSINESS_NAV_GROUPS: { titleKey: I18nKey; keys: string[] }[] = [
   { titleKey: 'grpMoney', keys: ['biz-pos', 'biz-sales', 'biz-expenses'] },
-  { titleKey: 'grpServices', keys: ['biz-inventory'] },
-  { titleKey: 'grpCommunity', keys: ['biz-customers', 'biz-suppliers'] },
+  { titleKey: 'grpServices', keys: ['biz-inventory', 'biz-kitchen', 'biz-rentals'] },
+  { titleKey: 'grpCommunity', keys: ['biz-customers', 'biz-suppliers', 'biz-staff'] },
 ];
 
 const BUSINESS_SUBTITLE_KEYS: Record<string, I18nKey> = {
@@ -598,6 +651,9 @@ const BUSINESS_SUBTITLE_KEYS: Record<string, I18nKey> = {
   'biz-sales': 'bizSalesSub',
   'biz-expenses': 'bizExpensesSub',
   'biz-inventory': 'bizInventorySub',
+  'biz-kitchen': 'bizKitchenSub',
+  'biz-rentals': 'bizRentalsSub',
+  'biz-staff': 'bizStaffSub',
   'biz-customers': 'bizCustomersSub',
   'biz-suppliers': 'bizSuppliersSub',
 };
@@ -614,10 +670,10 @@ function BusinessScreen() {
     ...group,
     items: group.keys
       .map((key) => items.find((i) => i.key === key))
-      .filter((item): item is MobileNavItem => Boolean(item)),
+      .filter((item): item is ResolvedNavItem => Boolean(item)),
   })).filter((group) => group.items.length > 0);
 
-  const onPress = (item: MobileNavItem) => {
+  const onPress = (item: ResolvedNavItem) => {
     switch (item.key) {
       case 'biz-dashboard':
         router.push('/business/dashboard' as any);
@@ -639,6 +695,15 @@ function BusinessScreen() {
         break;
       case 'biz-suppliers':
         router.push('/business/suppliers' as any);
+        break;
+      case 'biz-kitchen':
+        router.push('/business/kitchen' as any);
+        break;
+      case 'biz-rentals':
+        router.push('/business/rentals' as any);
+        break;
+      case 'biz-staff':
+        router.push('/business/staff' as any);
         break;
       default:
         break;

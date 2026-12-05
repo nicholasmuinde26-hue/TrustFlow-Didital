@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
+import * as SecureStore from 'expo-secure-store';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from '@/src/settings/haptics';
@@ -22,6 +23,7 @@ import { Card, colors, formatKes, PrimaryButton, themedSheet } from '../../compo
 import PinPad from '../../components/PinPad';
 import PdfShareButton from '../../components/PdfShareButton';
 import { useI18n } from '../../i18n/LanguageContext';
+import { useAppSettings } from '../../settings/appSettings';
 import { financeApi } from '../finance/api';
 import { savingsApi } from '../savings/api';
 import { contributionsApi } from '../contributions/api';
@@ -71,6 +73,9 @@ type Props = {
   onDone?: () => void; // called after a successful payment is dismissed
 };
 
+type PayMethod = 'mpesa' | 'card' | 'wallet';
+const LAST_PAY_METHOD_KEY = 'vc_last_pay_method';
+
 const isWalletProduct = (p: StkProduct) => p === 'walletDeposit' || p === 'walletWithdraw';
 
 export default function PaymentSheet({ request, onClose, onDone }: Props) {
@@ -100,8 +105,9 @@ function SheetInner({ request, onClose, onDone }: { request: PaymentRequest; onC
   const isDeposit = request.product === 'walletDeposit';
 
   const [amount, setAmount] = useState(request.amount && request.amount > 0 ? String(request.amount) : '');
-  const [phone, setPhone] = useState(String(request.defaultPhone || user?.phone || workspace?.phoneNumber || ''));
-  const [payMethod, setPayMethod] = useState<'mpesa' | 'card' | 'wallet'>('mpesa');
+  const appSettings = useAppSettings();
+  const [phone, setPhone] = useState(String(request.defaultPhone || appSettings.defaultMpesaPhone || user?.phone || workspace?.phoneNumber || ''));
+  const [payMethod, setPayMethod] = useState<PayMethod>('mpesa');
   const [pinStep, setPinStep] = useState(false);
   const [formError, setFormError] = useState('');
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
@@ -120,13 +126,31 @@ function SheetInner({ request, onClose, onDone }: { request: PaymentRequest; onC
   const isWalletPay = isWalletCapable && payMethod === 'wallet';
   // Card checkout only exists for deposits and the obligation products -
   // loan repayments and chama contributions offer M-Pesa + wallet only.
-  const methodOptions: ('mpesa' | 'card' | 'wallet')[] = !isWalletCapable && !isCardCapable
+  const methodOptions: PayMethod[] = !isWalletCapable && !isCardCapable
     ? ['mpesa']
     : isWalletCapable && !isCardCapable
       ? ['mpesa', 'wallet']
       : isWalletCapable
         ? ['mpesa', 'card', 'wallet']
         : ['mpesa', 'card'];
+  const methodOptionsRef = useRef(methodOptions);
+  useEffect(() => { methodOptionsRef.current = methodOptions; });
+
+  // Remember the last successful payment method so returning users skip
+  // the chooser — only when the saved method is still valid for this product.
+  useEffect(() => {
+    let alive = true;
+    SecureStore.getItemAsync(LAST_PAY_METHOD_KEY)
+      .then((saved) => {
+        if (alive && (saved === 'mpesa' || saved === 'card' || saved === 'wallet')
+          && methodOptionsRef.current.includes(saved)) {
+          setPayMethod(saved);
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   const [cardPhase, setCardPhase] = useState<'idle' | 'redirecting' | 'confirming' | 'success' | 'failed' | 'timeout'>('idle');
   const cardEntryId = useRef<string | null>(null);
   const cardPoll = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -325,6 +349,13 @@ function SheetInner({ request, onClose, onDone }: { request: PaymentRequest; onC
       : '';
   const shownError = formError || terminalError;
 
+  // Short verify code derived from the backend payment reference — lets a
+  // member or official match a shared receipt back to the ledger/audit entry.
+  const receiptRef = String(flow.result?.paymentIntentId || flow.result?.entryId || '');
+  const verifyCode = receiptRef
+    ? `VC-${receiptRef.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}`
+    : '';
+
   const receiptLines = useMemo(() => [
     `Chama: ${workspace?.name || '—'}`,
     `For: ${request.title}`,
@@ -333,8 +364,9 @@ function SheetInner({ request, onClose, onDone }: { request: PaymentRequest; onC
     `Date: ${new Date().toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
     flow.result?.paymentIntentId ? `Reference: ${flow.result.paymentIntentId}` : '',
     flow.result?.entryId ? `Reference: ${flow.result.entryId}` : '',
-    '— via ChamaManager',
-  ].filter(Boolean), [request.title, amount, phone, workspace?.name, flow.result, isCardDeposit, isWalletPay, t]);
+    verifyCode ? `Verify code: ${verifyCode}` : '',
+    'Verified by VeriCircle',
+  ].filter(Boolean), [request.title, amount, phone, workspace?.name, flow.result, isCardDeposit, isWalletPay, verifyCode, t]);
 
   // Wallet spend settles synchronously — no STK prompt, no polling. The PIN
   // was already collected by the PinPad step before begin() runs.
@@ -496,6 +528,11 @@ function SheetInner({ request, onClose, onDone }: { request: PaymentRequest; onC
                 <PrimaryButton
                   title={t('done')}
                   onPress={() => {
+                    // Persist the method that just worked — wallet rails
+                    // (deposit/withdraw) don't offer a chooser, so skip them.
+                    if (!walletFlow && methodOptions.length > 1) {
+                      void SecureStore.setItemAsync(LAST_PAY_METHOD_KEY, payMethod).catch(() => {});
+                    }
                     flow.reset();
                     onDone?.();
                     onClose();

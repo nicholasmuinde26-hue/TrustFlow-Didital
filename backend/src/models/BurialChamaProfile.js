@@ -568,7 +568,12 @@ const burialChamaProfileSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.Decimal128,
         default: null
       },
-      allow_anonymous_contributions: { type: Boolean, default: true }
+      allow_anonymous_contributions: { type: Boolean, default: true },
+      // When a burial case is committee-approved, automatically open a
+      // case-linked harambee campaign. Opt-in per profile; target falls back
+      // to (calculated benefit − case levy expected) when unset.
+      auto_open_on_case_approval: { type: Boolean, default: false },
+      default_campaign_target: { type: mongoose.Schema.Types.Decimal128, default: null }
     },
 
     // ---------------------------------------------------
@@ -718,7 +723,8 @@ burialChamaProfileSchema.set('toJSON', {
       'penalty_policy.daily_cap',
       'arrears_policy.arrears_threshold',
       'approval_rules.benefit_thresholds.max_amount',
-      'fundraising_rules.minimum_contribution_amount'
+      'fundraising_rules.minimum_contribution_amount',
+      'fundraising_rules.default_campaign_target'
       , 'funding_rules.per_death_levy'
       , 'funding_rules.hybrid_fund_limit'
       , 'funding_rules.reserve_floor'

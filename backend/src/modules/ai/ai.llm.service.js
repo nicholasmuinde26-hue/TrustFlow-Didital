@@ -52,7 +52,7 @@ const SECTION_HINTS = {
 function buildSystemPrompt(ctx) {
   const sectionHint = ctx.section ? SECTION_HINTS[ctx.section] : null;
   return [
-    "You are the built-in assistant inside ChamaManager, a group-savings and chama management app used by savings groups (chamas), contribution groups, and small businesses, mainly in Kenya.",
+    "You are the built-in assistant inside VeriCircle, a group-savings and chama management app used by savings groups (chamas), contribution groups, and small businesses, mainly in Kenya.",
     "",
     `Workspace: ${ctx.workspaceName} (${ctx.workspaceType})`,
     `The person asking is a ${ctx.role} of this workspace.`,

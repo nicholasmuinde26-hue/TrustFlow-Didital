@@ -17,6 +17,7 @@ import * as Haptics from '@/src/settings/haptics';
 import { useAuth } from '../../auth/AuthContext';
 import { Card, colors, formatKes, PrimaryButton, themedSheet } from '../../components/ui';
 import { useI18n } from '../../i18n/LanguageContext';
+import { useAppSettings } from '../../settings/appSettings';
 import {
   useStkFlow,
   isValidMpesaPhone,
@@ -49,7 +50,8 @@ export default function PayAllSheet({ requests, onClose, onDone }: Props) {
 
   const [status, setStatus] = useState<BatchStatus>('review');
   const [index, setIndex] = useState(0);
-  const [phone, setPhone] = useState(String(user?.phone || workspace?.phoneNumber || ''));
+  const appSettings = useAppSettings();
+  const [phone, setPhone] = useState(String(appSettings.defaultMpesaPhone || user?.phone || workspace?.phoneNumber || ''));
   const [formError, setFormError] = useState('');
   const [stopReason, setStopReason] = useState('');
   const cancelledRef = useRef(false);

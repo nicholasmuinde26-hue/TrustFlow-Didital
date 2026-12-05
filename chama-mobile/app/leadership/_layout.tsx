@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from '@/src/settings/haptics';
@@ -22,6 +22,14 @@ function LeadershipGate() {
   const [bioAvailable, setBioAvailable] = useState(false);
   const [bioPassed, setBioPassed] = useState(false);
   const [bioBusy, setBioBusy] = useState(false);
+
+  // First-visit PIN creation — mirrors the web gate's "create" state: a
+  // leader whose seat has no PIN yet chooses one and confirms it before
+  // the desk opens. Backend accepts 4–6 digits.
+  const [createStep, setCreateStep] = useState<'enter' | 'confirm'>('enter');
+  const [newPin, setNewPin] = useState('');
+  const [setupBusy, setSetupBusy] = useState(false);
+  const creating = !session.hasPinConfigured;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -65,6 +73,37 @@ function LeadershipGate() {
     }
   };
 
+  const handleCreateEnter = (pin: string) => {
+    if (pin.length < 4) { setPinError(t('pinTooShort')); return; }
+    setNewPin(pin);
+    setPinError('');
+    setCreateStep('confirm');
+  };
+
+  const handleCreateConfirm = async (pin: string) => {
+    if (setupBusy) return;
+    if (pin !== newPin) {
+      setPinError(t('pinMismatch'));
+      setNewPin('');
+      setCreateStep('enter');
+      try { await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error); } catch {}
+      return;
+    }
+    setSetupBusy(true);
+    setPinError('');
+    try {
+      await session.setupPin(pin);
+      try { await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
+    } catch (error: any) {
+      setPinError(error?.response?.data?.message || t('pinSetupFailed'));
+      setNewPin('');
+      setCreateStep('enter');
+      try { await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error); } catch {}
+    } finally {
+      setSetupBusy(false);
+    }
+  };
+
   return (
     <Screen>
       <View style={styles.header}>
@@ -77,7 +116,31 @@ function LeadershipGate() {
         </View>
       </View>
 
-      {bioAvailable && !bioPassed ? (
+      {session.loading ? (
+        <View style={styles.pinWrap}>
+          <ActivityIndicator size="large" color="#7c3aed" />
+        </View>
+      ) : creating ? (
+        <ScrollView contentContainerStyle={styles.pinWrap} keyboardShouldPersistTaps="handled">
+          <View style={styles.createCard}>
+            <Ionicons name="keypad-outline" size={40} color="#7c3aed" />
+            <Text style={styles.createTitle}>
+              {createStep === 'enter' ? t('createPinTitle') : t('confirmPinTitle')}
+            </Text>
+            <Text style={styles.createSub}>
+              {createStep === 'enter' ? t('createPinSub') : t('confirmPinSub')}
+            </Text>
+          </View>
+          <PinPad
+            key={createStep}
+            length={6}
+            minLength={4}
+            onComplete={createStep === 'enter' ? handleCreateEnter : handleCreateConfirm}
+            error={pinError}
+          />
+          {setupBusy && <ActivityIndicator style={{ marginTop: 12 }} color="#7c3aed" />}
+        </ScrollView>
+      ) : bioAvailable && !bioPassed ? (
         <ScrollView contentContainerStyle={styles.pinWrap}>
           <View style={styles.bioCard}>
             <Ionicons name="finger-print-outline" size={44} color="#7c3aed" />
@@ -142,6 +205,11 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '900', color: c.ink },
   headerSub: { fontSize: 12, color: c.muted, marginTop: 1 },
   pinWrap: { flexGrow: 1, justifyContent: 'center', paddingBottom: 40 },
+  createCard: {
+    alignItems: 'center', paddingVertical: 20, paddingHorizontal: 16, gap: 8, marginBottom: 8,
+  },
+  createTitle: { color: c.ink, fontSize: 20, fontWeight: '900', textAlign: 'center' },
+  createSub: { color: c.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   bioCard: {
     alignItems: 'center', paddingVertical: 32, paddingHorizontal: 20, gap: 10,
     backgroundColor: c.white, borderRadius: 20, borderWidth: 1, borderColor: c.line,

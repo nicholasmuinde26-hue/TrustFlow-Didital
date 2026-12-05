@@ -7,6 +7,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import GoogleSignInButton from '../../src/components/GoogleSignInButton';
 import { toastApi } from '../../src/components/DialogHost';
 import { Card, colors, Screen, themedSheet } from '../../src/components/ui';
+import { BrandLogo } from '../../src/components/BrandLogo';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { ThemeTokens } from '../../src/theme/tokens';
 
@@ -30,10 +31,7 @@ export default function WelcomeScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Brand hero */}
         <View style={styles.hero}>
-          <View style={styles.logoMark}>
-            <Ionicons name="leaf" size={44} color={colors.white} />
-          </View>
-          <Text style={styles.brand}>ChamaManager</Text>
+          <BrandLogo height={64} />
           <Text style={styles.tagline}>{t('welcomeTagline')}</Text>
         </View>
 
@@ -98,14 +96,7 @@ export default function WelcomeScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { flexGrow: 1, justifyContent: 'center', gap: 22, paddingVertical: 32 },
-  hero: { alignItems: 'center', gap: 10 },
-  logoMark: {
-    width: 92, height: 92, borderRadius: 30,
-    backgroundColor: c.green, alignItems: 'center', justifyContent: 'center',
-    shadowColor: c.green, shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
-  },
-  brand: { color: c.ink, fontSize: 30, fontWeight: '900', letterSpacing: -0.5 },
+  hero: { alignItems: 'center', gap: 14 },
   tagline: { color: c.muted, fontSize: 16, lineHeight: 24, textAlign: 'center', maxWidth: 300 },
   features: { gap: 12 },
   featureCard: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },

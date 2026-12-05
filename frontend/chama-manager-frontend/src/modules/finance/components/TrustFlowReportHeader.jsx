@@ -8,7 +8,7 @@ export default function TrustFlowReportHeader({
   onDateChange,
   onExportPdf,
   onExportExcel,
-  workspaceName = "ChamaManager Workspace",
+  workspaceName = "VeriCircle Workspace",
 }) {
   return (
     <header className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 p-6 sm:p-8 text-white shadow-xl space-y-6 print:border-none print:bg-white print:p-0 print:shadow-none print:text-black">

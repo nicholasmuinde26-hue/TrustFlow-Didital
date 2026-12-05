@@ -16,7 +16,10 @@ import { reconcileMemberWalletDeposit, reconcileMemberWalletWithdrawal } from '.
 import { maybeCreateMgrPayoutForChama } from '../../../modules/chama/index.js';
 import { BurialChamaService } from '../../../modules/burialChama/index.js';
 import MpesaAttempt from '../../../models/MpesaAttempt.js';
+import MpesaStatementEntry from '../../../models/MpesaStatementEntry.js';
+import mongoose from 'mongoose';
 import paymentService from '../../../payment/payment.service.js';
+import mpesaService from './mpesa.service.js';
 import phoneUtil from '../../../utils/phone.js';
 import { isPublicGivingIntent } from '../../../modules/publicGiving/publicGiving.logic.js';
 
@@ -298,6 +301,26 @@ export const handleB2cResult = async (req, res) => {
     // a loan disbursement's B2C confirmation was silently dropped and the
     // loan stayed stuck in "disbursement_pending" (Processing...) forever,
     // even though Safaricom had already settled the payout.
+    // Settle the idempotency-ledger row first — every outbound B2C goes
+    // through b2cPayout.service.js, so this updates attempt status for
+    // loans, wallet withdrawals, burial benefits and everything else in
+    // one place. Non-attempt conversations simply match nothing.
+    if (conversationId) {
+      const { settleB2cAttempt } = await import('../../../services/b2cPayout.service.js');
+      const b2cParams = result?.Result?.ResultParameters?.ResultParameter || [];
+      const receipt = b2cParams.find((p) => p?.Key === 'TransactionReceipt')?.Value
+        || b2cParams.find((p) => p?.Key === 'OriginalTransactionID')?.Value
+        || result?.Result?.TransactionID
+        || null;
+      await settleB2cAttempt({
+        conversationId,
+        success,
+        receiptNumber: receipt,
+        resultDesc: failureReason || result?.Result?.ResultDesc || null,
+        resultCode: result?.Result?.ResultCode ?? null,
+      }).catch(() => null);
+    }
+
     const handledAsBurialBenefit = conversationId ? await BurialChamaService.reconcileBurialBenefitB2c(result).catch((error) => { console.error('Burial benefit reconciliation failed:', error.message); return false; }) : false;
     const handledAsBusinessPayout = !handledAsBurialBenefit && await reconcileB2cResult(result);
     const handledAsProfitDistribution = !handledAsBurialBenefit && !handledAsBusinessPayout && await reconcileProfitDistributionB2c(result);
@@ -343,6 +366,21 @@ export const handleTransactionStatusResult = async (req, res) => {
         ? (transactionStatus ? `M-Pesa reports transaction status: ${transactionStatus}` : result?.ResultDesc || 'Transaction status query indicates the disbursement did not complete')
         : undefined;
 
+      // Settle any B2cPayoutAttempt tracking this conversation — covers
+      // wallet withdrawals, burial benefits and other non-loan B2C that
+      // the daily reconciliation sweep re-queries.
+      const { settleB2cAttempt } = await import('../../../services/b2cPayout.service.js');
+      const receiptParam = params.find((p) => p.Key === 'TransactionReceipt')?.Value
+        || params.find((p) => p.Key === 'ReceiptNo')?.Value
+        || null;
+      await settleB2cAttempt({
+        conversationId: originalConversationId,
+        success,
+        receiptNumber: receiptParam,
+        resultDesc: failureReason || result?.ResultDesc || null,
+        resultCode: queryResultCode,
+      }).catch(() => null);
+
       await confirmMpesaDisbursement({ conversationId: originalConversationId, success, failureReason }).catch((error) => {
         console.error("M-Pesa transaction-status loan reconciliation error:", error);
       });
@@ -358,12 +396,139 @@ export const handleTransactionStatusTimeout = async (_req, res) => {
   return res.status(200).json({ ResultCode: 0, ResultDesc: "Timeout received" });
 };
 
+// ======================================================================
+// PULL TRANSACTIONS RESULT — daily ledger reconciliation feed
+// ======================================================================
+//
+// Daraja delivers the shortcode statement here after pullTransactions()
+// is queued. The payload nests every transaction as a flat list of
+// {Name, Value} pairs under ResultParameters → ReferenceData →
+// ReferenceItem; a new transaction begins each time TransactionId (or
+// TransactionReceipt) reappears. Parsing is deliberately defensive —
+// unknown field names are ignored and the raw object is kept on the row.
+// ======================================================================
+
+const PULL_TXN_FIELD_MAP = {
+  TransactionId: 'transaction_id',
+  TransactionReceipt: 'transaction_id',
+  TransactionType: 'transaction_type',
+  TransactionTime: 'transaction_time',
+  TransactionAmount: 'transaction_amount',
+  TransactionCurrency: 'currency',
+  BillReference: 'bill_reference',
+  ThirdPartyTransID: 'third_party_receipt',
+  PaidInMSISDN: 'payer_msisdn',
+  MSISDN: 'payer_msisdn',
+  FirstName: 'payer_name',
+  BusinessShortCode: 'org_account_balance',
+  OrgAccountBalance: 'org_account_balance',
+  ReconciliationID: 'reconciliation_id',
+};
+
+const parsePullTransactionsPayload = (result) => {
+  const params = result?.ResultParameters?.ResultParameter || [];
+  const refData = params.find((p) => p?.Key === 'ReferenceData');
+  const items = refData?.Value?.ReferenceItem?.Value;
+  if (!Array.isArray(items)) return [];
+
+  const transactions = [];
+  let current = null;
+  for (const item of items) {
+    const name = item?.Name;
+    const value = item?.Value;
+    if (!name) continue;
+    // A repeated identity field marks the start of the next transaction.
+    if ((name === 'TransactionId' || name === 'TransactionReceipt') && current && (current.transaction_id || current.transaction_amount != null)) {
+      transactions.push(current);
+      current = null;
+    }
+    if (!current) current = {};
+    const field = PULL_TXN_FIELD_MAP[name];
+    if (field) current[field] = value;
+    // keep every name we don't map under rawFields for debugging
+    else {
+      current.rawFields = current.rawFields || {};
+      current.rawFields[name] = value;
+    }
+  }
+  if (current && (current.transaction_id || current.transaction_amount != null || current.rawFields)) {
+    transactions.push(current);
+  }
+  return transactions;
+};
+
+export const handlePullTransactionsResult = async (req, res) => {
+  try {
+    const result = req.body?.Result;
+    if (!result) {
+      return res.status(200).json({ ResultCode: 0, ResultDesc: "Result received" });
+    }
+
+    const statementId = `pull-${Date.now()}`;
+    const transactions = parsePullTransactionsPayload(result);
+
+    const rows = transactions.map((t) => ({
+      statement_id: statementId,
+      transaction_id: t.transaction_id ? String(t.transaction_id) : null,
+      transaction_type: t.transaction_type ? String(t.transaction_type) : null,
+      transaction_time: t.transaction_time ? String(t.transaction_time) : null,
+      transaction_amount: t.transaction_amount != null
+        ? mongoose.Types.Decimal128.fromString(String(t.transaction_amount))
+        : null,
+      currency: t.currency || 'KES',
+      bill_reference: t.bill_reference ? String(t.bill_reference) : '',
+      third_party_receipt: t.third_party_receipt ? String(t.third_party_receipt) : '',
+      payer_msisdn: t.payer_msisdn ? String(t.payer_msisdn) : '',
+      payer_name: t.payer_name ? String(t.payer_name) : '',
+      org_account_balance: t.org_account_balance ? String(t.org_account_balance) : '',
+      reconciliation_id: t.reconciliation_id ? String(t.reconciliation_id) : '',
+      raw: t,
+    }));
+
+    if (rows.length) {
+      // Dedupe on transaction_id GLOBALLY, not just within this delivery —
+      // overlapping pull windows and retried deliveries would otherwise
+      // store the same Safaricom receipt twice under different
+      // statement_ids. A receipt uniquely identifies a transaction.
+      const txIds = rows.map((r) => r.transaction_id).filter(Boolean);
+      const existingIds = new Set(
+        txIds.length
+          ? (await MpesaStatementEntry.find({ transaction_id: { $in: txIds } }).select('transaction_id').lean()).map((r) => String(r.transaction_id))
+          : []
+      );
+      const fresh = rows.filter((r) => !r.transaction_id || !existingIds.has(String(r.transaction_id)));
+      if (fresh.length) await MpesaStatementEntry.insertMany(fresh, { ordered: false });
+    }
+
+    console.log(`[M-Pesa pull] stored ${rows.length} statement lines (${statementId})`);
+  } catch (error) {
+    console.error("M-Pesa pull transactions result processing error:", error);
+  }
+  return res.status(200).json({ ResultCode: 0, ResultDesc: "Result received" });
+};
+
 export const queryMpesaPayment = async (req, res, next) => {
   try {
     const { checkoutRequestId } = req.body;
     if (!checkoutRequestId) return res.status(400).json({ success: false, message: "CheckoutRequestID is required" });
     const result = await paymentService.query({ provider: 'mpesa', checkoutRequestId });
     return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// One-time ops step: tell Daraja to deliver this shortcode's statement
+// pulls to us. Requires MPESA_PULL_RESULT_URL to be set so each pull
+// knows where to send results.
+export const registerPullTransactionsHandler = async (req, res, next) => {
+  try {
+    if (!process.env.MPESA_PULL_RESULT_URL?.trim()) {
+      return res.status(400).json({ success: false, message: "MPESA_PULL_RESULT_URL is not configured — set it to this app's /api/v1/mpesa/pulltransactions/result URL first" });
+    }
+    const { nominatedNumberA, calledNumberB, responseType } = req.body || {};
+    const result = await mpesaService.registerPullTransactions({ nominatedNumberA, calledNumberB, responseType });
+    return res.status(200).json({ success: true, data: result.rawResponse });
   } catch (error) {
     next(error);
   }

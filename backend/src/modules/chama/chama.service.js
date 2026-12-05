@@ -10,6 +10,8 @@ import { generateUniqueJoinCode } from '../../utils/joinCode.js';
 import { formatPhone, isValidKenyanPhone } from '../../utils/phone.js';
 import { organizationLabel } from '../../utils/organizationTerminology.js';
 import { assertMemberCanRejoin } from './chamaInvitation.rules.js';
+import { assertPersonalTrustGrade } from '../personal/personal.trust.service.js';
+import { assertVerificationLevel } from '../verification/verification.service.js';
 import permissionService from '../../services/permission.service.js';
 import { mgrService } from '../mgr/index.js';
 import { getOrCreatePolicy as getOrCreateLoanPolicy } from '../loans/index.js';
@@ -21,6 +23,86 @@ import {
   sanitizeModuleLabels,
 } from '../../constants/workspaceModules.constants.js';
 import { isOrganizationTypeValid, getOrganizationPresetKey, getDefaultTerminology } from '../../constants/organizationTypes.constants.js';
+import { buildConfigFromTemplate } from '../workspaces/workspaceTemplate.service.js';
+
+// ========================================
+// REGISTRATION / LEGAL STATUS
+// ========================================
+//
+// A chama has no separate legal personality; registration is optional
+// metadata banks and partners ask for. Kept deliberately small: status,
+// the law it is registered under, the certificate/registration number,
+// the registrar, and the date. Anything not recognised is dropped
+// rather than trusted blindly.
+// ========================================
+
+const REGISTRATION_STATUSES = ['unregistered', 'pending', 'registered'];
+const REGISTRATION_TYPES = [
+  'societies_act',
+  'cooperative_societies_act',
+  'companies_act',
+  'sacco',
+  'trust',
+  'other'
+];
+
+const sanitizeRegistration = (input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+
+  const status = REGISTRATION_STATUSES.includes(input.status) ? input.status : null;
+  if (!status) return null;
+
+  const type = REGISTRATION_TYPES.includes(input.type) ? input.type : null;
+  const number = typeof input.number === 'string' ? input.number.trim().slice(0, 80) : '';
+  const registrar = typeof input.registrar === 'string' ? input.registrar.trim().slice(0, 160) : '';
+
+  let registeredAt = null;
+  if (input.registered_at) {
+    const parsed = new Date(input.registered_at);
+    if (!Number.isNaN(parsed.getTime())) registeredAt = parsed;
+  }
+
+  // A registered group should say what it is registered as - but we do
+  // not hard-fail on it, since real groups often know their status
+  // before they dig out the certificate details.
+  return { status, type, number, registrar, registered_at: registeredAt };
+};
+
+// ========================================
+// TREASURER CONTROLS — OUTFLOW MAKER-CHECKER
+// ========================================
+//
+// Group-configurable N-of-M sign-off for money leaving the chama, plus
+// the payee cooling-off window. Anything unrecognised is dropped rather
+// than trusted blindly; out-of-range numbers are clamped to the schema
+// bounds so a typo can't silently disable the control.
+// ========================================
+
+const OUTFLOW_ROLES = ['chairperson', 'secretary', 'treasurer', 'vice_chairperson', 'auditor', 'committee_member'];
+
+const sanitizeTreasurerControls = (input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const outflows = input.outflows;
+  if (!outflows || typeof outflows !== 'object' || Array.isArray(outflows)) return null;
+
+  const clamp = (value, min, max, fallback) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+
+  const roles = Array.isArray(outflows.eligible_roles)
+    ? [...new Set(outflows.eligible_roles.filter((r) => OUTFLOW_ROLES.includes(r)))]
+    : [];
+
+  return {
+    outflows: {
+      required_signatures: clamp(outflows.required_signatures, 1, 5, 2),
+      eligible_roles: roles.length ? roles : ['chairperson', 'secretary', 'treasurer'],
+      cooling_off_hours: clamp(outflows.cooling_off_hours, 0, 720, 24),
+    },
+  };
+};
 
 // ========================================
 // CHAMA CREATION PRESETS
@@ -149,6 +231,7 @@ export const createChama = async ({
   workspaceModules,
   organizationFamily = 'chama',
   organizationType = 'custom',
+  registration,
 }) => {
 
 
@@ -371,18 +454,35 @@ export const createChama = async ({
     shellChamaType = selection.enabled.includes('burial_welfare') ? 'burial' : 'standard';
   } else {
     // Plain chama with no subtype keeps the legacy set; any other
-    // family/type starts from its own preset.
+    // family/type starts from its WorkspaceTemplate (database), falling
+    // back to the code-constant preset when no template exists.
     const legacy = organizationFamily === 'chama' && organizationType === 'custom';
-    const startPreset = legacy
-      ? (LEGACY_PRESET_BY_CHAMA_TYPE[resolvedChamaType] || 'standard')
-      : getOrganizationPresetKey(organizationFamily, organizationType);
-    workspaceConfig = buildWorkspaceConfig({
-      preset: startPreset,
-      enabled: WORKSPACE_PRESETS[startPreset].modules,
-      terminology: getDefaultTerminology(organizationFamily),
-      configuredBy: userId,
-    });
-    shellChamaType = WORKSPACE_PRESETS[startPreset].modules.includes('burial_welfare') ? 'burial' : shellChamaType;
+    if (!legacy) {
+      const fromTemplate = await buildConfigFromTemplate({
+        family: organizationFamily,
+        type: organizationType,
+        terminology: getDefaultTerminology(organizationFamily),
+        configuredBy: userId,
+      });
+      if (fromTemplate) {
+        workspaceConfig = fromTemplate.config;
+        // An explicitly requested 'burial' shell is kept; the template only
+        // ever upgrades to 'burial' when burial cover is enabled.
+        if (fromTemplate.chamaType === 'burial') shellChamaType = 'burial';
+      }
+    }
+    if (!workspaceConfig) {
+      const startPreset = legacy
+        ? (LEGACY_PRESET_BY_CHAMA_TYPE[resolvedChamaType] || 'standard')
+        : getOrganizationPresetKey(organizationFamily, organizationType);
+      workspaceConfig = buildWorkspaceConfig({
+        preset: startPreset,
+        enabled: WORKSPACE_PRESETS[startPreset].modules,
+        terminology: getDefaultTerminology(organizationFamily),
+        configuredBy: userId,
+      });
+      shellChamaType = WORKSPACE_PRESETS[startPreset].modules.includes('burial_welfare') ? 'burial' : shellChamaType;
+    }
   }
 
   const chama = await Chama.create({
@@ -394,6 +494,7 @@ export const createChama = async ({
     chama_type: shellChamaType,
     organization_family: organizationFamily,
     organization_type: organizationType,
+    registration: sanitizeRegistration(registration) || { status: 'unregistered', type: null, number: '', registrar: '', registered_at: null },
     workspace_config: workspaceConfig,
     join_code: joinCode
   });
@@ -1016,6 +1117,174 @@ export const updateChama = async (
   }
 
   // ----------------------------------------
+  // UPDATE LEGAL / REGISTRATION STATUS
+  // ----------------------------------------
+  //
+  // Accepts the same `registration` object shape createChama does.
+  // Only treasurer/chairperson reach this point (checked above), and
+  // only through the Leadership Desk session on the route.
+  //
+
+  if (
+    updates.registration !== undefined
+  ) {
+
+    const registration =
+      sanitizeRegistration(
+        updates.registration
+      );
+
+    if (!registration) {
+      throw new AppError(
+        'Registration must include a valid status: unregistered, pending or registered',
+        400
+      );
+    }
+
+    allowedUpdates.registration =
+      registration;
+
+  }
+
+  // ----------------------------------------
+  // UPDATE TREASURER CONTROLS (outflow maker-checker)
+  // ----------------------------------------
+  //
+  // Only reachable by treasurer/chairperson through the Leadership Desk
+  // session, same gate as registration above.
+  //
+
+  if (
+    updates.treasurer_controls !== undefined
+  ) {
+
+    const treasurerControls =
+      sanitizeTreasurerControls(
+        updates.treasurer_controls
+      );
+
+    if (!treasurerControls) {
+      throw new AppError(
+        'treasurer_controls must be an object with an outflows section: required_signatures, eligible_roles, cooling_off_hours',
+        400
+      );
+    }
+
+    allowedUpdates.treasurer_controls =
+      treasurerControls;
+
+  }
+
+  // ----------------------------------------
+  // UPDATE JOIN REQUIREMENTS (personal trust grade gate)
+  // ----------------------------------------
+  //
+  // Optional minimum personal trust grade for join requests. '' (or
+  // omitting the key) means no requirement — the default.
+  //
+
+  if (
+    updates.join_requirements !== undefined
+  ) {
+
+    const req = updates.join_requirements;
+
+    if (
+      !req ||
+      typeof req !== 'object' ||
+      Array.isArray(req)
+    ) {
+      throw new AppError(
+        'join_requirements must be an object',
+        400
+      );
+    }
+
+    // Merge with the stored values so updating one gate doesn't wipe
+    // the other — join_requirements replaces as a whole object.
+    const existingReq = chama.join_requirements || {};
+    const grade =
+      req.min_personal_trust_grade === undefined
+        ? (existingReq.min_personal_trust_grade || '')
+        : String(req.min_personal_trust_grade);
+
+    if (
+      !['', 'C', 'D', 'B', 'B+', 'A', 'A+'].includes(grade)
+    ) {
+      throw new AppError(
+        'min_personal_trust_grade must be one of: C, D, B, B+, A, A+ (empty for none)',
+        400
+      );
+    }
+
+    const vLevel =
+      req.min_verification_level === undefined
+        ? (existingReq.min_verification_level || '')
+        : String(req.min_verification_level);
+
+    if (
+      !['', 'L0', 'L1', 'L2', 'L3', 'L4'].includes(vLevel)
+    ) {
+      throw new AppError(
+        'min_verification_level must be one of: L0, L1, L2, L3, L4 (empty for none)',
+        400
+      );
+    }
+
+    allowedUpdates.join_requirements = {
+      min_personal_trust_grade: grade,
+      min_verification_level: vLevel
+    };
+
+  }
+
+  // ----------------------------------------
+  // 8b. ROLE VERIFICATION REQUIREMENT
+  // ----------------------------------------
+  //
+  // Minimum verification level before a member can be promoted into a
+  // management role. '' (default) = no extra requirement.
+  //
+
+  if (
+    updates.role_requirements !== undefined
+  ) {
+
+    const req = updates.role_requirements;
+
+    if (
+      !req ||
+      typeof req !== 'object' ||
+      Array.isArray(req)
+    ) {
+      throw new AppError(
+        'role_requirements must be an object',
+        400
+      );
+    }
+
+    const existingReq = chama.role_requirements || {};
+    const vLevel =
+      req.min_verification_level === undefined
+        ? (existingReq.min_verification_level || '')
+        : String(req.min_verification_level);
+
+    if (
+      !['', 'L0', 'L1', 'L2', 'L3', 'L4'].includes(vLevel)
+    ) {
+      throw new AppError(
+        'role_requirements.min_verification_level must be one of: L0, L1, L2, L3, L4 (empty for none)',
+        400
+      );
+    }
+
+    allowedUpdates.role_requirements = {
+      min_verification_level: vLevel
+    };
+
+  }
+
+  // ----------------------------------------
   // 9. Prevent Empty Updates
   // ----------------------------------------
 
@@ -1118,6 +1387,11 @@ export const joinWithCode = async (userId, joinCode) => {
   const cooldownDays = ['burial', 'burial_welfare'].includes(chama.chama_type) || ['burial', 'burial_welfare'].includes(chama.workspace_config?.preset) ? 180 : 30;
   assertMemberCanRejoin(existingMembership, new Date(), cooldownDays);
 
+  // Optional join gate: the group may require a minimum Personal Trust
+  // grade — solo users build it in Personal Space ("My Money").
+  await assertPersonalTrustGrade(chama, userId);
+  await assertVerificationLevel(chama, userId);
+
   // Create pending membership
   const membership = existingMembership
     ? await ChamaMembership.findByIdAndUpdate(existingMembership._id, { $set: { role: 'member', status: 'pending', payout_position: null, removed_at: null, removed_by: null } }, { new: true, runValidators: true })
@@ -1176,6 +1450,8 @@ export const requestToJoinPublicChama = async (userId, chamaId) => {
   });
 
   assertMemberCanRejoin(existingMembership);
+  await assertPersonalTrustGrade(chama, userId);
+  await assertVerificationLevel(chama, userId);
 
   const membership = existingMembership
     ? await ChamaMembership.findByIdAndUpdate(existingMembership._id, { $set: { role: 'member', status: 'pending', payout_position: null, removed_at: null, removed_by: null } }, { new: true, runValidators: true })

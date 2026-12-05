@@ -65,9 +65,18 @@ const env = {
   // off (unset the var, or set it to anything other than 'true') the
   // moment the live demo is over.
   // Explicit opt-in for controlled demos. When enabled, the real OTP is
-  // included in the API response so the frontend can autofill it. Keep
-  // unset for normal production use because this exposes the second factor.
-  demoOtpAutofill: process.env.DEMO_OTP_AUTOFILL === 'true',
+  // included in the API response so the frontend can autofill it.
+  //
+  // Hard rule: this echoes the second factor back to the client, so it
+  // must never be reachable on a real production deploy. Outside
+  // production it only needs DEMO_OTP_AUTOFILL=true. On a production
+  // NODE_ENV (e.g. a hosted demo box) it additionally requires
+  // DEMO_INSECURE_OK=true — an explicit acknowledgement that this
+  // deployment is a demo, not live. If real users ever share the
+  // deployment, leave both unset.
+  demoOtpAutofill:
+    process.env.DEMO_OTP_AUTOFILL === 'true' &&
+    (nodeEnv !== 'production' || process.env.DEMO_INSECURE_OK === 'true'),
 
   port: Number(process.env.PORT) || 5000,
   givingPort: Number(process.env.GIVING_PORT) || 5002,
@@ -99,6 +108,50 @@ const env = {
   // code is a 1,000,000-guess space that an attacker can exhaust in
   // minutes against an endpoint with no rate limit.
   otpMaxAttempts: Number(process.env.OTP_MAX_ATTEMPTS) || 5,
+
+  // HMAC key for hashing government ID numbers at verification
+  // step-up (UserVerification.identity.idHash). Set a real secret in
+  // production so hashes are stable across restarts and can't be
+  // reversed by dictionary attack on 8-9 digit Kenyan IDs.
+  verificationIdSecret:
+    process.env.VERIFICATION_ID_SECRET || devOnlySecret('id-hash'),
+
+  // ID step-up provider: 'stub' (dev/test), 'none' (disabled — the
+  // default in production until a vendor like Smile Identity is
+  // contracted), or a registered vendor name.
+  identityProvider:
+    process.env.IDENTITY_PROVIDER || (nodeEnv === 'development' ? 'stub' : 'none'),
+
+  // Shared secret vendors use to sign identity-check webhooks.
+  identityWebhookSecret:
+    process.env.IDENTITY_WEBHOOK_SECRET || devOnlySecret('identity-webhook'),
+
+  // Minimum seconds between ID verification attempts per account.
+  identityAttemptCooldownSeconds:
+    Number(process.env.IDENTITY_ATTEMPT_COOLDOWN_SECONDS) || 60,
+
+  // Public base URL of THIS API (e.g. https://api.example.com) — used to
+  // build vendor callback/webhook URLs. Falls back to appUrl when unset.
+  publicApiUrl: process.env.PUBLIC_API_URL || null,
+
+  // Network-risk provider for SIM-swap / number-age signals:
+  // 'stub' (dev/test), 'none' (disabled — default in production until
+  // e.g. the Safaricom IMSI API application is approved), or a
+  // registered vendor name.
+  riskProvider:
+    process.env.RISK_PROVIDER || (nodeEnv === 'development' ? 'stub' : 'none'),
+
+  // Minimum days between network-risk checks per phone number — these
+  // signals change slowly and each real check may cost money.
+  riskCheckIntervalDays: Number(process.env.RISK_CHECK_INTERVAL_DAYS) || 7,
+
+  // Max vouch attestations one member can create per rolling 30 days —
+  // the anti-abuse cap on the L2 "vouched" level.
+  vouchMonthlyCap: Number(process.env.VOUCH_MONTHLY_CAP) || 10,
+
+  // Junior (under-18) payout ceiling in KES — minors may receive group
+  // payouts only up to this amount per round.
+  juniorPayoutCap: Number(process.env.JUNIOR_PAYOUT_CAP) || 5000,
 
   // Default channel used when the client doesn't specify one ('sms' | 'email' | 'whatsapp')
   otpDefaultChannel: process.env.OTP_DEFAULT_CHANNEL || 'sms',

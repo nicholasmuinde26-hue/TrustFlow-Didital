@@ -1,5 +1,6 @@
 import express from "express";
 import { protect } from "../../middleware/auth.middleware.js";
+import { requireModuleForBusiness } from "../../middleware/module.middleware.js";
 import { requireChamaMember } from "../../middleware/chama.middleware.js";
 import {
   createProductController,
@@ -15,6 +16,10 @@ import {
 } from "./product.controller.js";
 
 const router = express.Router();
+
+// Chama-owned storefronts follow the owning chama's module switches.
+// protect first: anonymous callers must not probe module state.
+router.use("/:businessId", protect, requireModuleForBusiness("businesses"));
 
 // ========================================
 // PRODUCT MANAGEMENT (Authenticated)

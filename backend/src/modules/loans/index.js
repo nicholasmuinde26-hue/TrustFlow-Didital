@@ -1,5 +1,5 @@
 export { default as loanRoutes } from './loan.routes.js';
-export { confirmMpesaDisbursement } from './Loandisbursement.service.js';
+export { confirmMpesaDisbursement, handleDisbursementDecision } from './Loandisbursement.service.js';
 export { LOAN_STATUS, LOAN_OFFICIAL_ROLES } from './Loan.constants.js';
 export { default as loanDashboardService } from './Loandashboard.service.js';
 export { getMemberLoanSummary } from './Loandashboard.service.js';

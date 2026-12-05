@@ -72,7 +72,7 @@ export default function OtpChannelSelect({
 
   return (
     <div className="space-y-2">
-      <label className="text-sm font-medium">Send my code via</label>
+      <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Send my code via</label>
 
       <div className="grid grid-cols-3 gap-2">
         {channels.map(({ channel, label }) => {

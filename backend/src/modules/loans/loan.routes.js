@@ -9,6 +9,15 @@ import {
 import * as loan from './Loan.controller.js';
 
 import { requireModule } from '../../middleware/module.middleware.js';
+import { validate } from '../../middleware/validate.middleware.js';
+import {
+  applyLoanSchema,
+  loanDecisionSchema,
+  confirmDisbursementSchema,
+  stkRepaymentSchema,
+  walletRepaymentSchema,
+  manualRepaymentSchema,
+} from '../../middleware/validation.schemas.js';
 const router = express.Router();
 router.use(protect);
 router.use('/:chamaId/loans', requireChamaMember, requireModule('loans'));
@@ -34,7 +43,7 @@ router.get('/:chamaId/loans/:loanId', requirePermission('loans.view'), loan.getL
 router.get('/:chamaId/loans/:loanId/repayments', requirePermission('loans.view'), loan.getRepaymentHistory);
 
 // Loan application - members can apply for themselves
-router.post('/:chamaId/loans', requirePermission('loans.apply'), loan.applyForLoan);
+router.post('/:chamaId/loans', requirePermission('loans.apply'), validate({ body: applyLoanSchema }), loan.applyForLoan);
 
 // Loan management - requires higher permissions
 // Loan policy sets the interest rate, multiplier and penalties every
@@ -45,7 +54,7 @@ router.patch('/:chamaId/loans/policy', requireChamaChairperson, requireLeadershi
 // Loan approval workflow - critical security endpoints
 router.get('/:chamaId/loans/:loanId/review', requirePermission('loans.review'), loan.getReviewPacket);
 router.get('/:chamaId/loans/:loanId/assess-risk', requirePermission('loans.review'), loan.assessLoanApprovalRisk);
-router.post('/:chamaId/loans/:loanId/decision', requirePermission('loans.approve'), loan.decideLoan);
+router.post('/:chamaId/loans/:loanId/decision', requirePermission('loans.approve'), validate({ body: loanDecisionSchema }), loan.decideLoan);
 
 // Loan disbursement - critical financial operation.
 //
@@ -56,16 +65,16 @@ router.post('/:chamaId/loans/:loanId/decision', requirePermission('loans.approve
 // surfaces the prompt automatically off the LEADERSHIP_STEP_UP_REQUIRED
 // response code.
 router.post('/:chamaId/loans/:loanId/disburse', requireLeadershipStepUp(STEP_UP_ACTIONS.DISBURSE_FUNDS), requirePermission('loans.disburse'), loan.initiateDisbursement);
-router.post('/:chamaId/loans/:loanId/confirm-disbursement', requireLeadershipStepUp(STEP_UP_ACTIONS.DISBURSE_FUNDS), requirePermission('loans.disburse'), loan.confirmManualDisbursement);
+router.post('/:chamaId/loans/:loanId/confirm-disbursement', requireLeadershipStepUp(STEP_UP_ACTIONS.DISBURSE_FUNDS), requirePermission('loans.disburse'), validate({ body: confirmDisbursementSchema }), loan.confirmManualDisbursement);
 
 // Loan guarantor management
 router.patch('/:chamaId/loans/:loanId/guarantors/:membershipId', requirePermission('loans.approve'), loan.replaceGuarantor);
 router.post('/:chamaId/loans/:loanId/guarantee-response', requirePermission('loans.view'), loan.respondToGuarantee);
 
 // Loan repayments
-router.post('/:chamaId/loans/:loanId/repayments', requirePermission('contributions.record'), loan.recordManualRepayment);
-router.post('/:chamaId/loans/:loanId/repayments/stk', requirePermission('contributions.record'), loan.initiateStkRepayment);
-router.post('/:chamaId/loans/:loanId/repayments/wallet', requirePermission('contributions.record'), loan.initiateWalletRepayment);
+router.post('/:chamaId/loans/:loanId/repayments', requirePermission('contributions.record'), validate({ body: manualRepaymentSchema }), loan.recordManualRepayment);
+router.post('/:chamaId/loans/:loanId/repayments/stk', requirePermission('contributions.record'), validate({ body: stkRepaymentSchema }), loan.initiateStkRepayment);
+router.post('/:chamaId/loans/:loanId/repayments/wallet', requirePermission('contributions.record'), validate({ body: walletRepaymentSchema }), loan.initiateWalletRepayment);
 
 // Loan status and recovery - admin functions
 router.post('/:chamaId/loans/:loanId/refresh-status', requirePermission('loans.review'), loan.refreshLoanStatus);

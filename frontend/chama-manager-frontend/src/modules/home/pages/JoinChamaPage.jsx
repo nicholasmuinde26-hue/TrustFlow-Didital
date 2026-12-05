@@ -562,7 +562,7 @@ export default function JoinChamaPage() {
           <section role="dialog" aria-modal="true" aria-labelledby="join-auth-title" className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900 sm:p-7">
             <button type="button" onClick={() => setAuthPromptChamaId(null)} aria-label="Close" className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"><X size={18} /></button>
             <div className="mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"><Users size={23} /></div>
-            <h2 id="join-auth-title" className="pr-8 text-xl font-black text-slate-900 dark:text-white">Are you already using ChamaManager?</h2>
+            <h2 id="join-auth-title" className="pr-8 text-xl font-black text-slate-900 dark:text-white">Are you already using VeriCircle?</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">Sign in if you already have an account, or create one first. Then you can send your request to join {publicChamas.find((item) => String(item._id) === String(authPromptChamaId))?.name || "this organization"}.</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               <Button className="w-full py-3 text-sm font-bold" onClick={() => navigate("/login", { state: authRedirectState })}><LogIn size={17} />I have an account</Button>

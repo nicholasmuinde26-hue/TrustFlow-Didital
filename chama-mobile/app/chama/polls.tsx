@@ -27,7 +27,7 @@ export default function PollsScreen() {
   const { workspace } = useAuth();
   const { isOfficial } = useMobileNav();
   const workspaceId = workspace?._id || workspace?.id;
-  const [filter, setFilter] = useState<'open' | 'closed'>('open');
+  const [filter, setFilter] = useState<'open' | 'closed' | 'draft'>('open');
 
   const pollsQuery = useQuery({
     queryKey: ['polls', workspaceId],
@@ -45,8 +45,9 @@ export default function PollsScreen() {
   const allPolls = pollsQuery.data || [];
   const openPolls = allPolls.filter((p: any) => p.status === 'open');
   const closedPolls = allPolls.filter((p: any) => p.status === 'closed');
+  const draftPolls = allPolls.filter((p: any) => p.status === 'draft');
 
-  const displayedPolls = filter === 'open' ? openPolls : closedPolls;
+  const displayedPolls = filter === 'open' ? openPolls : filter === 'closed' ? closedPolls : draftPolls;
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -102,6 +103,16 @@ export default function PollsScreen() {
             {t('closedPolls')} ({closedPolls.length})
           </Text>
         </Pressable>
+        {isOfficial ? (
+          <Pressable
+            style={[styles.filterTab, filter === 'draft' && styles.filterTabActive]}
+            onPress={() => setFilter('draft')}
+          >
+            <Text style={[styles.filterTabText, filter === 'draft' && styles.filterTabTextActive]}>
+              {t('draftPolls')} ({draftPolls.length})
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <ScrollView
@@ -125,7 +136,7 @@ export default function PollsScreen() {
           ) : displayedPolls.length === 0 ? (
             <EmptyState
               icon="podium-outline"
-              title={filter === 'open' ? t('noOpenPolls') : t('noClosedPolls')}
+              title={filter === 'open' ? t('noOpenPolls') : filter === 'closed' ? t('noClosedPolls') : t('noDraftPolls')}
               description={filter === 'open' ? t('createPollDesc') : t('closedDesc')}
               style={{ padding: 24 }}
             />
@@ -187,7 +198,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     borderRadius: 100,
     backgroundColor: c.white,
     borderWidth: 1,
-    borderColor: c.line,
+    borderColor: '#E8F0EA',
     alignItems: 'center',
   },
   filterTabActive: {
@@ -195,7 +206,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     borderColor: c.green,
   },
   filterTabText: {
-    color: c.muted,
+    color: '#4F6455',
     fontSize: 14,
     fontWeight: '700',
   },
@@ -217,7 +228,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     fontWeight: '700',
   },
   errorHint: {
-    color: c.muted,
+    color: '#4F6455',
     fontSize: 13,
     marginTop: 2,
   },

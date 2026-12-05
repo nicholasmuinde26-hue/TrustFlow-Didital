@@ -216,7 +216,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   rateBtnText: { color: c.green, fontSize: 14, fontWeight: '800' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
+  modalCard: { backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   modalTitle: { fontSize: 18, fontWeight: '800', color: c.ink },
   modalSub: { fontSize: 13, color: c.muted, marginTop: -8, textTransform: 'capitalize' },
   modalCancel: { fontSize: 14, fontWeight: '600', color: c.muted },
@@ -230,7 +230,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: c.ink,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
   },
   textArea: { minHeight: 80, textAlignVertical: 'top' },
 }));

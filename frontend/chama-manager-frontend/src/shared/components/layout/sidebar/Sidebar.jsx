@@ -12,7 +12,6 @@ import {
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { isChamaBackedType } from '@/modules/workspaces/index.js';
 
-import Logo from "../Logo";
 import SidebarSection from "./SidebarSection";
 import BrandMark from "../BrandMark";
 import { AdminInquiryBottomPanel } from '@/modules/workspaces/index.js';
@@ -423,8 +422,8 @@ export default function Sidebar({
           <Link
             to={`/workspace/${workspaceId}`}
             className="mb-7 block rounded-xl shadow-sm transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint"
-            title={workspace?.name || "Chama Manager"}
-            aria-label={workspace?.name ? `${workspace.name} home` : "Chama Manager home"}
+            title={workspace?.name || "VeriCircle"}
+            aria-label={workspace?.name ? `${workspace.name} home` : "VeriCircle home"}
           >
             <BrandMark size={40} />
           </Link>
@@ -943,8 +942,11 @@ export default function Sidebar({
           "
         >
           <div className="flex items-center gap-3">
-            <div className="lg:hidden">
-              <Logo />
+            <div className="flex items-center gap-3 lg:hidden">
+              <BrandMark size={36} />
+              <span className="text-lg font-black leading-tight text-slate-950 dark:text-mist">
+                VeriCircle
+              </span>
             </div>
 
             <div>

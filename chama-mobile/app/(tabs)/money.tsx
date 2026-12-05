@@ -12,18 +12,20 @@ import { ContributionPlan } from '../../src/features/contributions/api';
 import { useMyLoans } from '../../src/features/loans/hooks';
 import { useMgrOverview } from '../../src/features/mgr/hooks';
 import WalletCard from '../../src/features/finance/components/WalletCard';
+import MonthlyInsightsCard from '../../src/features/finance/components/MonthlyInsightsCard';
 import StreamCard from '../../src/features/finance/components/StreamCard';
 import SmartPaymentChooserSheet from '../../src/features/finance/components/SmartPaymentChooserSheet';
 import PaymentSheet, { type PaymentRequest } from '../../src/features/payments/PaymentSheet';
 import PayAllSheet from '../../src/features/payments/PayAllSheet';
 import { getPendingPayment, reconcilePendingPayment, type PendingPayment } from '../../src/features/payments/pendingPayment';
 import { MoneyStreamItem } from '../../src/features/finance/types';
-import { colors, formatKes, Screen, Title, themedSheet } from '../../src/components/ui';
+import { colors, formatKes, Screen, themedSheet } from '../../src/components/ui';
 import { canManageSavingsShareout, isPayoutOfficial } from '../../src/permissions/permissions';
 import { SkeletonCard } from '../../src/components/Skeleton';
 import EmptyState from '../../src/components/EmptyState';
-import ContinueOnWebCard from '../../src/components/ContinueOnWebCard';
+import { ListGroup, ListRow, ServiceTile, type ChipTone } from '../../src/components/kit';
 import BusinessMoneyScreen from '../../src/components/BusinessMoneyScreen';
+import BurialMoneyScreen from '../../src/components/BurialMoneyScreen';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { usePreventScreenCaptureSafe } from '../../src/hooks/usePreventScreenCaptureSafe';
 import { ThemeTokens } from '../../src/theme/tokens';
@@ -313,6 +315,13 @@ export default function MoneyScreen() {
     }
   };
 
+  // Burial chamas get the "Welfare & Cover" money tab — cover status,
+  // welfare fund, dues & levies, and burial shortcuts instead of the
+  // generic savings/loans money screen.
+  if (type === 'burial-chama') {
+    return <BurialMoneyScreen />;
+  }
+
   // Business workspaces get a trading-cash view — contribution dues,
   // member wallets and savings streams don't apply to them.
   if (type === 'business') {
@@ -335,9 +344,14 @@ export default function MoneyScreen() {
             />
           }
         >
-          {/* Top Bar with Statements in overflow */}
+          {/* Header — big title + workspace name, statements on the right */}
           <View style={styles.topBar}>
-            <Title eyebrow={t('myFinances')}>{t('moneyTitle')}</Title>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pageTitle}>{t('moneyTitle')}</Text>
+              <Text style={styles.pageSub} numberOfLines={1}>
+                {activeWorkspace?.name || t('myFinances')}
+              </Text>
+            </View>
             {isChamaBacked && (
               <Pressable
                 style={styles.statementsIconBtn}
@@ -350,7 +364,7 @@ export default function MoneyScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('viewStatements')}
               >
-                <Ionicons name="document-text-outline" size={22} color={colors.ink} />
+                <Ionicons name="document-text-outline" size={20} color="#0A3F22" />
               </Pressable>
             )}
           </View>
@@ -460,130 +474,103 @@ export default function MoneyScreen() {
             </View>
           )}
 
-          {/* 3b. Financial services grid (spec §5.C) */}
+          {/* 3b. Financial services grid — colored chips, Fines as wide row */}
           <View style={styles.otherSection}>
             <Text style={styles.sectionHeading}>{t('services')}</Text>
             <View style={styles.servicesGrid}>
-              {hasModule('contributions') && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/contributions' as any)}>
-                  <Ionicons name="cash-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcContributions')}</Text>
-                </Pressable>
-              )}
-              {hasModule('savings') && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/savings' as any)}>
-                  <Ionicons name="save-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcSavings')}</Text>
-                </Pressable>
-              )}
-              {hasModule('loans') && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/loans' as any)}>
-                  <Ionicons name="hand-left-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcLoans')}</Text>
-                </Pressable>
-              )}
-              {hasModule('mgr') && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/mgr' as any)}>
-                  <Ionicons name="sync-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcMgr')}</Text>
-                </Pressable>
-              )}
-              {hasModule('contributions') && type === 'chama' && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/chama-contributions' as any)}>
-                  <Ionicons name="heart-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcChamaContributions')}</Text>
-                </Pressable>
-              )}
-              {hasModule('withdrawals') && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/withdrawals' as any)}>
-                  <Ionicons name="arrow-up-circle-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcWithdrawals')}</Text>
-                </Pressable>
-              )}
+              {([
+                { show: hasModule('contributions'), route: '/contributions', icon: 'cash-outline', label: t('svcContributions'), tone: 'green' },
+                { show: hasModule('savings'), route: '/savings', icon: 'save-outline', label: t('svcSavings'), tone: 'teal' },
+                { show: hasModule('loans'), route: '/loans', icon: 'hand-left-outline', label: t('svcLoans'), tone: 'amber' },
+                { show: hasModule('mgr'), route: '/mgr', icon: 'sync-outline', label: t('svcMgr'), tone: 'teal' },
+                { show: hasModule('contributions') && type === 'chama', route: '/chama-contributions', icon: 'heart-outline', label: t('svcChamaContributions'), tone: 'green' },
+                { show: hasModule('withdrawals'), route: '/withdrawals', icon: 'arrow-up-circle-outline', label: t('svcWithdrawals'), tone: 'teal' },
+                { show: hasModule('payouts') && isPayoutOfficial(role, type), route: '/payouts', icon: 'send-outline', label: t('svcPayouts'), tone: 'amber' },
+                { show: hasModule('fundraising') && isChamaBacked, route: '/chama/fundraising', icon: 'megaphone-outline', label: t('svcHarambee'), tone: 'green' },
+                { show: !isChamaBacked && type === 'contribution-group', route: '/group-fund', icon: 'flag-outline', label: t('groupFund'), tone: 'green' },
+                { show: !isChamaBacked && type === 'contribution-group', route: '/group-updates', icon: 'receipt-outline', label: t('groupUpdatesTitle'), tone: 'teal' },
+              ] as const)
+                .filter((s) => s.show)
+                .map((s) => (
+                  <ServiceTile
+                    key={s.route}
+                    icon={s.icon as any}
+                    tone={s.tone as ChipTone}
+                    label={s.label}
+                    onPress={() => router.push(s.route as any)}
+                  />
+                ))}
               {type === 'chama' && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/fines' as any)}>
-                  <Ionicons name="alert-circle-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcFines')}</Text>
-                </Pressable>
-              )}
-              {hasModule('payouts') && isPayoutOfficial(role, type) && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/payouts' as any)}>
-                  <Ionicons name="send-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcPayouts')}</Text>
-                </Pressable>
-              )}
-              {hasModule('fundraising') && isChamaBacked && (
-                <Pressable style={styles.serviceTile} onPress={() => router.push('/chama/fundraising' as any)}>
-                  <Ionicons name="megaphone-outline" size={20} color={colors.green} />
-                  <Text style={styles.serviceLabel}>{t('svcHarambee')}</Text>
-                </Pressable>
-              )}
-              {!isChamaBacked && type === 'contribution-group' && (
-                <>
-                  <Pressable style={styles.serviceTile} onPress={() => router.push('/group-fund' as any)}>
-                    <Ionicons name="flag-outline" size={20} color={colors.green} />
-                    <Text style={styles.serviceLabel}>{t('groupFund')}</Text>
-                  </Pressable>
-                  <Pressable style={styles.serviceTile} onPress={() => router.push('/group-updates' as any)}>
-                    <Ionicons name="receipt-outline" size={20} color={colors.green} />
-                    <Text style={styles.serviceLabel}>{t('groupUpdatesTitle')}</Text>
-                  </Pressable>
-                </>
+                <ServiceTile
+                  wide
+                  icon="alert-circle-outline"
+                  tone="red"
+                  label={t('svcFines')}
+                  onPress={() => router.push('/fines' as any)}
+                />
               )}
             </View>
           </View>
 
+          {/* 3b2. Monthly insights — contributions vs savings, last 6 months */}
+          {isChamaBacked && <MonthlyInsightsCard />}
+
           {/* 3c. Books & Statements — permission-driven (spec §5) */}
           <View style={styles.otherSection}>
             <Text style={styles.sectionHeading}>{t('booksStatements')}</Text>
-            <View style={styles.listCard}>
+            <ListGroup>
               {isChamaBacked && (
-                <>
-                  <Pressable
-                    style={({ pressed }) => [styles.planRow, pressed && styles.rowPressed]}
-                    onPress={() => router.push('/statements' as any)}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.planName}>{t('myTransactions')}</Text>
-                      <Text style={styles.planSub}>{t('myTransactionsSub')}</Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={16} color={colors.muted} />
-                  </Pressable>
-                  <View style={styles.divider} />
-                </>
+                <ListRow
+                  title={t('myTransactions')}
+                  subtitle={t('myTransactionsSub')}
+                  onPress={() => router.push('/statements' as any)}
+                />
               )}
-              <Pressable
-                style={({ pressed }) => [styles.planRow, pressed && styles.rowPressed]}
+              <ListRow
+                title={t('contributionRecords')}
+                subtitle={t('contributionRecordsSub')}
                 onPress={() => router.push('/contributions' as any)}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.planName}>{t('contributionRecords')}</Text>
-                  <Text style={styles.planSub}>{t('contributionRecordsSub')}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.muted} />
-              </Pressable>
-              {!isChamaBacked && type === 'contribution-group' && (
-                <>
-                  <View style={styles.divider} />
-                  <Pressable
-                    style={({ pressed }) => [styles.planRow, pressed && styles.rowPressed]}
-                    onPress={() => router.push('/group-updates' as any)}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.planName}>{t('groupUpdatesTitle')}</Text>
-                      <Text style={styles.planSub}>{t('groupUpdatesSub')}</Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={16} color={colors.muted} />
-                  </Pressable>
-                </>
-              )}
-            </View>
-            {isOfficial && (
-              <ContinueOnWebCard
-                title={t('groupBooks')}
-                description={t('groupBooksDesc')}
-                url={`https://app.chamamanager.co.ke/workspace/${workspaceId}/finance/ledger`}
               />
+              {!isChamaBacked && type === 'contribution-group' && (
+                <ListRow
+                  title={t('groupUpdatesTitle')}
+                  subtitle={t('groupUpdatesSub')}
+                  onPress={() => router.push('/group-updates' as any)}
+                />
+              )}
+            </ListGroup>
+            {isOfficial && isChamaBacked && (
+              <>
+                <Pressable
+                  style={({ pressed }) => [styles.groupBooksCard, pressed && { opacity: 0.85 }]}
+                  onPress={() => router.push('/ledger')}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="book-outline" size={20} color={colors.green} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.groupBooksTitle}>{t('groupBooks')}</Text>
+                    <Text style={styles.groupBooksDesc}>{t('groupBooksDesc')}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+                </Pressable>
+                <ListGroup>
+                  <ListRow
+                    title={t('bankAccounts')}
+                    subtitle={t('bankAccountsSub')}
+                    onPress={() => router.push('/bank-accounts' as any)}
+                  />
+                  <ListRow
+                    title={t('reconciliation')}
+                    subtitle={t('reconciliationSub')}
+                    onPress={() => router.push('/reconciliation' as any)}
+                  />
+                  <ListRow
+                    title={t('adjustments')}
+                    subtitle={t('adjustmentsSub')}
+                    onPress={() => router.push('/adjustments' as any)}
+                  />
+                </ListGroup>
+              </>
             )}
           </View>
 
@@ -715,20 +702,34 @@ export default function MoneyScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 32 },
+  groupBooksCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: c.white,
+    borderWidth: 1,
+    borderColor: c.line,
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 10,
+  },
+  groupBooksTitle: { color: c.ink, fontSize: 14, fontWeight: '800' },
+  groupBooksDesc: { color: c.muted, fontSize: 12, marginTop: 2 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  pageTitle: { color: '#0A3F22', fontSize: 28, fontWeight: '800', letterSpacing: -0.5, lineHeight: 34 },
+  pageSub: { color: c.muted, fontSize: 13, marginTop: 2 },
   statementsIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: c.paper,
-    borderWidth: 1,
-    borderColor: c.line,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: c.white,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#0A3F22', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 2,
   },
   pendingTray: {
     flexDirection: 'row',
@@ -818,17 +819,37 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: c.white,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: c.line,
+    borderRadius: 20,
     paddingVertical: 14,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
+    minHeight: 96,
+    shadowColor: '#0A3F22', shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2,
+  },
+  serviceTileWide: {
+    flexGrow: 1,
+    flexBasis: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: c.white,
+    borderRadius: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    shadowColor: '#0A3F22', shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2,
+  },
+  serviceChip: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   serviceLabel: {
-    color: c.ink,
-    fontSize: 11,
-    fontWeight: '800',
+    color: '#0A3F22',
+    fontSize: 12,
+    fontWeight: '700',
     textAlign: 'center',
+    lineHeight: 15,
   },
   categoryGroup: {
     gap: 6,

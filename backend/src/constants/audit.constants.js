@@ -312,6 +312,12 @@ CONTRIBUTION_GROUP_ARCHIVED:
   CASH_INFLOW_UNLOCKED:
     'CASH_INFLOW_UNLOCKED',
 
+  MEETING_CASH_COLLECTION_RECORDED:
+    'MEETING_CASH_COLLECTION_RECORDED',
+
+  MEETING_CASH_COLLECTION_DEPOSITED:
+    'MEETING_CASH_COLLECTION_DEPOSITED',
+
   BANK_ACCOUNT_CREATED:
     'BANK_ACCOUNT_CREATED',
 
@@ -357,6 +363,13 @@ CONTRIBUTION_GROUP_ARCHIVED:
     'BANK_RECONCILIATION_COMPLETED',
 
   // ======================================
+  // MPESA C2B UNMATCHED PAYMENTS
+  // ======================================
+
+  UNMATCHED_PAYMENT_ASSIGNED:
+    'UNMATCHED_PAYMENT_ASSIGNED',
+
+  // ======================================
   // YEAR-END CLOSE
   // ======================================
 
@@ -383,6 +396,48 @@ CONTRIBUTION_GROUP_ARCHIVED:
     'WORKSPACE_MODULES_REJECTED',
 
   WORKSPACE_MODULES_CANCELLED:
-    'WORKSPACE_MODULES_CANCELLED'
+    'WORKSPACE_MODULES_CANCELLED',
+
+  // ======================================
+  // TREASURER CONTROLS / PAYOUTS
+  // ======================================
+
+  B2C_PAYOUT_FAILED:
+    'B2C_PAYOUT_FAILED',
+
+  PAYEE_ADDED:
+    'PAYEE_ADDED',
+
+  PAYEE_PHONE_CHANGED:
+    'PAYEE_PHONE_CHANGED',
+
+  // ======================================
+  // STANDING ORDERS (Ratiba recurring contributions)
+  // ======================================
+
+  STANDING_ORDER_ACTIVATED:
+    'STANDING_ORDER_ACTIVATED',
+
+  STANDING_ORDER_FAILED:
+    'STANDING_ORDER_FAILED',
+
+  STANDING_ORDER_CANCELLED:
+    'STANDING_ORDER_CANCELLED',
+
+  // ======================================
+  // COMPLIANCE (AML monitoring / SARs)
+  // ======================================
+
+  COMPLIANCE_ALERT_UPDATED:
+    'COMPLIANCE_ALERT_UPDATED',
+
+  SAR_UPDATED:
+    'SAR_UPDATED',
+
+  DATA_BREACH_RECORDED:
+    'DATA_BREACH_RECORDED',
+
+  DATA_BREACH_UPDATED:
+    'DATA_BREACH_UPDATED'
 
 };

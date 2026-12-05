@@ -1,5 +1,6 @@
 import {
   addMemberToChama,
+  bulkImportMembers,
   getMemberById,
   updateMemberRole,
   updateMemberStatus,
@@ -172,6 +173,49 @@ export const getChamaJoinRequestsController = async (
 // ========================================
 // GET MEMBER BY ID
 // ========================================
+
+// ========================================
+// BULK IMPORT MEMBERS (CSV)
+// ========================================
+//
+// POST /api/v1/chamas/:chamaId/members/bulk-import
+//
+// Body: { "csv": "name,phone\nJane,0712..." }
+//    or { "members": [{ "name": "...", "phone": "..." }] }
+//
+// Every row runs through the same addMemberToChama path as the
+// single-add endpoint; the response reports per-row outcomes so the
+// treasurer can fix and re-import only the failures.
+// ========================================
+
+export const bulkImportMembersController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { chamaId } = req.params;
+    const actorUserId = req.user._id;
+
+    const { csv, members } = req.body || {};
+
+    const result = await bulkImportMembers({
+      chamaId,
+      actorUserId,
+      csv: typeof csv === 'string' ? csv : undefined,
+      members: Array.isArray(members) ? members : undefined
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Imported ${result.added} of ${result.total} members`,
+      data: result
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const getMemberController = async (
   req,

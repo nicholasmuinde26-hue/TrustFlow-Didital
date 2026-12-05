@@ -122,3 +122,89 @@ export const savingsApi = {
     return (data?.withdrawals || data || []) as WithdrawalRequest[];
   },
 };
+
+// ── Savings share-outs ─────────────────────────────────────────────────
+
+export type ShareoutItem = {
+  _id: string;
+  member_id?: any;
+  amount?: number | string;
+  status?: 'pending' | 'paid' | 'cancelled';
+  paid_at?: string | null;
+  disbursement_method?: string;
+};
+
+export type SavingsShareout = {
+  _id: string;
+  status?: 'draft' | 'pending_approval' | 'approved' | 'completed' | 'cancelled';
+  policy_id?: any;
+  total_amount?: number | string;
+  items?: ShareoutItem[];
+  period_label?: string;
+  as_of_date?: string;
+  createdAt?: string;
+  trigger?: string;
+};
+
+export type ShareoutPolicy = {
+  _id: string;
+  name?: string;
+  status?: string;
+  frequency?: string;
+  recipients_rule?: any;
+};
+
+export const shareoutApi = {
+  listPolicies: async (chamaId: string) => {
+    const res = await api.get(`/chamas/${chamaId}/savings-share-policies`);
+    const data: any = unwrap(res);
+    return (data?.policies || data?.data?.policies || data || []) as ShareoutPolicy[];
+  },
+
+  previewShareout: async (chamaId: string, policyId: string) => {
+    const res = await api.get(`/chamas/${chamaId}/savings-shareouts/preview`, { params: { policyId } });
+    return unwrap<any>(res);
+  },
+
+  createPolicy: async (chamaId: string, payload: Record<string, any>) => {
+    const res = await api.post(`/chamas/${chamaId}/savings-share-policies`, payload);
+    const data: any = unwrap(res);
+    return (data?.policy || data?.data?.policy || data) as ShareoutPolicy;
+  },
+
+  listShareouts: async (chamaId: string, status?: string) => {
+    const res = await api.get(`/chamas/${chamaId}/savings-shareouts`, { params: status ? { status } : {} });
+    const data: any = unwrap(res);
+    return (data?.shareouts || data?.data?.shareouts || data || []) as SavingsShareout[];
+  },
+
+  getShareout: async (chamaId: string, shareoutId: string) => {
+    const res = await api.get(`/chamas/${chamaId}/savings-shareouts/${shareoutId}`);
+    const data: any = unwrap(res);
+    return (data?.shareout || data?.data || data) as SavingsShareout;
+  },
+
+  createShareout: async (chamaId: string, payload: { policy_id: string; period_label?: string; as_of_date?: string }) => {
+    const res = await api.post(`/chamas/${chamaId}/savings-shareouts`, payload);
+    const data: any = unwrap(res);
+    return (data?.shareout || data?.data || data) as SavingsShareout;
+  },
+
+  approveShareout: async (chamaId: string, shareoutId: string) => {
+    const res = await api.patch(`/chamas/${chamaId}/savings-shareouts/${shareoutId}/approve`, {});
+    const data: any = unwrap(res);
+    return (data?.shareout || data?.data || data) as SavingsShareout;
+  },
+
+  payShareoutItem: async (chamaId: string, shareoutId: string, itemId: string, disbursement_method: string) => {
+    const res = await api.patch(`/chamas/${chamaId}/savings-shareouts/${shareoutId}/items/${itemId}/pay`, { disbursement_method });
+    const data: any = unwrap(res);
+    return (data?.shareout || data?.data || data) as SavingsShareout;
+  },
+
+  cancelShareout: async (chamaId: string, shareoutId: string) => {
+    const res = await api.patch(`/chamas/${chamaId}/savings-shareouts/${shareoutId}/cancel`, {});
+    const data: any = unwrap(res);
+    return (data?.shareout || data?.data || data) as SavingsShareout;
+  },
+};

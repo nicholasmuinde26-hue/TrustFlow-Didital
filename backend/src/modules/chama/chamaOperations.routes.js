@@ -1,6 +1,7 @@
 import express from "express";
 import { protect } from "../../middleware/auth.middleware.js";
 import { requireChamaMember } from "../../middleware/chama.middleware.js";
+import { requireModule } from "../../middleware/module.middleware.js";
 import { optionalAuth } from "../../middleware/optionalAuth.middleware.js";
 import {
   requireLeadershipSession,
@@ -43,7 +44,7 @@ router.get("/profile", ...guard, controller.getProfile);
 // so it takes a fresh PIN rather than just an unlocked desk.
 router.put("/profile", ...guard, requireLeadershipStepUp(STEP_UP_ACTIONS.UPDATE_PAYMENT_DETAILS), controller.saveProfile);
 router.put("/officials/:membershipId", ...guard, requireLeadershipStepUp(STEP_UP_ACTIONS.CHANGE_MEMBER_ROLE), controller.setOfficial);
-router.post("/goals", ...leaderGuard, controller.addGoal);
+router.post("/goals", ...leaderGuard, requireModule("savings"), controller.addGoal);
 router.post("/kyc", ...guard, controller.submitKyc);
 // Reviewers load one person's ID document + selfie on demand. The review
 // queue itself never carries images.
@@ -59,13 +60,19 @@ router.put("/public-profile", ...leaderGuard, controller.saveChamaPublicProfile)
 router.get("/org-kyc", ...leaderGuard, controller.getOrgKyc);
 router.post("/org-kyc", ...leaderGuard, controller.submitOrgKyc);
 router.put("/kyc/:membershipId", ...leaderGuard, controller.verifyKyc);
+router.get("/invitations", ...leaderGuard, controller.listInvites);
 router.post("/invitations", ...leaderGuard, controller.makeInvite);
 router.delete("/invitations/:invitationId", ...leaderGuard, controller.cancelInvite);
 // Loans moved to modules/loans/loan.routes.js (mounted at /api/v1/chamas/:chamaId/loans)
-router.post("/meeting-records", ...guard, controller.createMeetingRecord);
-router.post("/meeting-records/:meetingId/check-in", ...guard, controller.checkInMeeting);
-router.post("/meeting-records/:meetingId/votes", ...guard, controller.castVote);
-router.put("/meeting-records/:meetingId", ...guard, controller.saveMeetingRecord);
+router.get("/meeting-records", ...guard, requireModule("meetings"), controller.listMeetingRecords);
+router.post("/meeting-records", ...guard, requireModule("meetings"), controller.createMeetingRecord);
+router.post("/meeting-records/:meetingId/check-in", ...guard, requireModule("meetings"), controller.checkInMeeting);
+router.post("/meeting-records/:meetingId/votes", ...guard, requireModule("meetings"), controller.castVote);
+router.put("/meeting-records/:meetingId", ...guard, requireModule("meetings"), controller.saveMeetingRecord);
+// Cash counted at a meeting with a witness, then banked to match.
+router.get("/meeting-cash-collections", ...leaderGuard, requireModule("contributions"), controller.listMeetingCashCollections);
+router.post("/meeting-cash-collections", ...leaderGuard, requireModule("contributions"), controller.recordMeetingCashCollection);
+router.post("/meeting-cash-collections/:collectionId/deposit", ...leaderGuard, requireModule("contributions"), controller.depositMeetingCashCollection);
 
 // Workspace Module Configuration & Governance Changes
 router.get("/modules/settings", ...guard, controller.getModuleSettings);

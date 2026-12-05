@@ -522,6 +522,161 @@ const createMpesaError = (error, defaultMessage) => {
   return mpesaError;
 };
 
+// ======================================================================
+// PULL TRANSACTIONS — statement pull for ledger reconciliation
+// ======================================================================
+//
+// Daraja's Pull Transactions API asks Safaricom to send the shortcode's
+// transaction statement to a result URL we control. It is asynchronous:
+// this call only queues the pull; the statement arrives later at the URL
+// registered via registerPullTransactions(). Used by the daily ledger
+// reconciliation job to compare M-Pesa's own books against ours.
+// ======================================================================
+
+const MPESA_PULL_RESULT_URL = process.env.MPESA_PULL_RESULT_URL?.trim();
+
+const registerPullTransactions = async ({
+  shortCode = MPESA_SHORTCODE,
+  responseType = '0',
+  nominatedNumberA = null,
+  calledNumberB = null,
+} = {}) => {
+  validateConfiguration();
+  try {
+    const accessToken = await getAccessToken();
+    const payload = {
+      ShortCode: shortCode,
+      ResponseType: responseType,
+      ...(nominatedNumberA ? { NominatedNumberA: nominatedNumberA } : {}),
+      ...(calledNumberB ? { CalledNumberB: calledNumberB } : {}),
+    };
+    const response = await axios.post(`${MPESA_BASE_URL}/pulltransactions/v1/register`, payload, {
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      timeout: MPESA_TIMEOUT,
+    });
+    return { success: true, rawResponse: response.data };
+  } catch (error) {
+    throw createMpesaError(error, "Failed to register M-Pesa pull transactions");
+  }
+};
+
+const pullTransactions = async ({ startDate, endDate, remarks = 'Ledger reconciliation', partyA = null, resultURL = null } = {}) => {
+  validateConfiguration();
+  const resolvedResultURL = resultURL || MPESA_PULL_RESULT_URL;
+  if (!resolvedResultURL) {
+    throw new Error("MPESA_PULL_RESULT_URL is required — the statement is delivered there asynchronously");
+  }
+  if (!startDate || !endDate) throw new Error("startDate and endDate (YYYYMMDDHHmmss) are required");
+
+  try {
+    const accessToken = await getAccessToken();
+    const payload = {
+      ShortCode: MPESA_SHORTCODE,
+      CommandID: 'PullTransactions',
+      PartyA: partyA || MPESA_SHORTCODE,
+      IdentifierType: '1',
+      Remarks: String(remarks).substring(0, 100),
+      StartDate: startDate,
+      EndDate: endDate,
+      // Pull Transactions delivers the statement to the ResultURL that was
+      // registered for this shortcode; RequestType '1' = full statement.
+      RequestType: '1',
+      ResultURL: resolvedResultURL,
+    };
+    const response = await axios.post(`${MPESA_BASE_URL}/pulltransactions/v1/query`, payload, {
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      timeout: MPESA_TIMEOUT,
+    });
+    const data = response.data || {};
+    if (data.ResponseCode !== undefined && String(data.ResponseCode) !== '0') {
+      throw createMpesaError({ response: { status: 400, data } }, "M-Pesa pull transactions query was rejected");
+    }
+    return { success: true, rawResponse: data };
+  } catch (error) {
+    throw createMpesaError(error, "Failed to pull M-Pesa transactions");
+  }
+};
+
+// ======================================================================
+// RATIBA — standing orders for recurring contributions
+// ======================================================================
+//
+// Daraja's Ratiba (standing order) API lets a member authorize recurring
+// C2B debits — the natural fit for fixed monthly chama contributions.
+// These wrappers expose register/cancel; wiring a contribution plan to a
+// standing order is a product decision layered on top.
+// ======================================================================
+
+const ratibaRequest = async (method, path, payload = {}) => {
+  validateConfiguration();
+  if (!MPESA_INITIATOR_NAME || !MPESA_SECURITY_CREDENTIAL) {
+    throw new Error("M-Pesa initiator name and security credential required for Ratiba");
+  }
+  try {
+    const accessToken = await getAccessToken();
+    const body = {
+      ShortCode: MPESA_SHORTCODE,
+      ...payload,
+    };
+    const response = await axios({
+      method,
+      url: `${MPESA_BASE_URL}${path}`,
+      data: body,
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+      timeout: MPESA_TIMEOUT,
+    });
+    const data = response.data || {};
+    if (data.ResponseCode !== undefined && String(data.ResponseCode) !== '0') {
+      throw createMpesaError({ response: { status: 400, data } }, `M-Pesa Ratiba ${method} ${path} was rejected`);
+    }
+    return { success: true, rawResponse: data };
+  } catch (error) {
+    throw createMpesaError(error, `Failed M-Pesa Ratiba ${method} ${path}`);
+  }
+};
+
+// Register a standing order: subscriber MSISDN authorizes recurring
+// debits of `amount` every `frequency` (e.g. monthly) to the shortcode.
+const registerStandingOrder = async ({
+  subscriberMsisdn,
+  amount,
+  frequency = 'Monthly',
+  startDate,
+  endDate = null,
+  accountReference = 'Chama contribution',
+  transactionType = MPESA_TRANSACTION_TYPE,
+  remarks = 'Recurring chama contribution',
+}) => {
+  const validatedAmount = validateAmount(amount);
+  const normalizedPhone = normalizePhoneNumber(subscriberMsisdn);
+  return ratibaRequest('post', '/ratiba/v1/standingorders', {
+    InitiatorName: MPESA_INITIATOR_NAME,
+    SecurityCredential: MPESA_SECURITY_CREDENTIAL,
+    CommandID: 'StandingOrderRegistration',
+    SubscriberID: normalizedPhone,
+    Amount: validatedAmount,
+    Frequency: frequency,
+    StartDate: startDate,
+    ...(endDate ? { EndDate: endDate } : {}),
+    AccountReference: String(accountReference).substring(0, 20),
+    TransactionType: transactionType,
+    Remarks: String(remarks).substring(0, 100),
+  });
+};
+
+// Cancel a standing order previously registered for a subscriber.
+const cancelStandingOrder = async ({ subscriberMsisdn, standingOrderId = null, remarks = 'Cancel recurring contribution' }) => {
+  const normalizedPhone = normalizePhoneNumber(subscriberMsisdn);
+  return ratibaRequest('post', '/ratiba/v1/standingorders/cancel', {
+    InitiatorName: MPESA_INITIATOR_NAME,
+    SecurityCredential: MPESA_SECURITY_CREDENTIAL,
+    CommandID: 'StandingOrderCancellation',
+    SubscriberID: normalizedPhone,
+    ...(standingOrderId ? { StandingOrderID: standingOrderId } : {}),
+    Remarks: String(remarks).substring(0, 100),
+  });
+};
+
 export default {
   getAccessToken, 
   initiateStkPush, 
@@ -532,5 +687,9 @@ export default {
   validateAmount,
   initiateB2cPayment,
   queryTransactionStatus,
-  registerC2bUrls
+  registerC2bUrls,
+  registerPullTransactions,
+  pullTransactions,
+  registerStandingOrder,
+  cancelStandingOrder,
 };

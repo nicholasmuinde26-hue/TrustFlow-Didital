@@ -31,6 +31,14 @@ import {
   STEP_UP_ACTIONS
 } from '../../middleware/leadershipSession.middleware.js';
 
+import { validate } from '../../middleware/validate.middleware.js';
+import {
+  requestWithdrawalSchema,
+  decideWithdrawalSchema,
+  settleWithdrawalSchema,
+  cancelWithdrawalSchema,
+} from '../../middleware/validation.schemas.js';
+
 
 import { requireModule } from '../../middleware/module.middleware.js';
 const router = express.Router();
@@ -144,6 +152,7 @@ router.get(
 router.post(
   '/:id/withdrawals',
   requireChamaMember, requireModule('withdrawals'),
+  validate({ body: requestWithdrawalSchema }),
   requestWithdrawalController
 );
 
@@ -166,6 +175,7 @@ router.patch(
   '/:id/withdrawals/:withdrawalId/decide',
   requireChamaMember, requireModule('withdrawals'),
   requireChamaTreasurerOrChairperson,
+  validate({ body: decideWithdrawalSchema }),
   decideWithdrawalController
 );
 
@@ -188,6 +198,7 @@ router.patch(
   requireChamaMember, requireModule('withdrawals'),
   requireChamaTreasurer,
   requireLeadershipStepUp(STEP_UP_ACTIONS.DISBURSE_FUNDS),
+  validate({ body: settleWithdrawalSchema }),
   settleWithdrawalController
 );
 
@@ -202,6 +213,7 @@ router.patch(
 router.patch(
   '/:id/withdrawals/:withdrawalId/cancel',
   requireChamaMember, requireModule('withdrawals'),
+  validate({ body: cancelWithdrawalSchema }),
   cancelWithdrawalController
 );
 

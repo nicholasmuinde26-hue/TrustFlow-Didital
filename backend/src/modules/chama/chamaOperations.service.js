@@ -13,6 +13,8 @@ import User from "../../models/User.js";
 import { assertImageDataUri, IMAGE_LIMITS, cleanText } from "../../utils/imageData.js";
 import { getChamaPublicPage } from "./publicProfiles.service.js";
 import { formatPhone } from "../../utils/phone.js";
+import { assertPersonalTrustGrade } from "../personal/personal.trust.service.js";
+import { assertVerificationLevel } from "../verification/verification.service.js";
 import { assertInvitePhoneMatches, assertInviteRoleAllowed, assertMemberCanRejoin } from "./chamaInvitation.rules.js";
 
 // officialRoles gates broad chama-management permissions (dashboard's
@@ -223,9 +225,11 @@ export async function acceptInvite(token, userId) {
 
   const existing = await ChamaMembership.findOne({ chama_id: invite.chama_id, user_id: userId });
 
-  const chama = await Chama.findById(invite.chama_id).select('chama_type workspace_config').lean();
+  const chama = await Chama.findById(invite.chama_id).select('chama_type workspace_config join_requirements').lean();
   const cooldownDays = ['burial', 'burial_welfare'].includes(chama?.chama_type) || ['burial', 'burial_welfare'].includes(chama?.workspace_config?.preset) ? 180 : 30;
   assertMemberCanRejoin(existing, new Date(), cooldownDays);
+  await assertPersonalTrustGrade(chama, userId);
+  await assertVerificationLevel(chama, userId);
 
   const now = new Date();
   const claimedInvite = await ChamaInvitation.findOneAndUpdate(
@@ -269,6 +273,82 @@ export async function revokeInvite(chamaId, invitationId) {
   return invitation;
 }
 
+// Officials list every invite link minted for their Chama so they can
+// see reuse counts and revoke stale links (DELETE /invitations/:id).
+export async function listInvites(chamaId) {
+  return ChamaInvitation.find({ chama_id: chamaId })
+    .populate("invited_by", "name phone")
+    .populate("uses.user_id", "name")
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+// Phone-bound invite links addressed to the current user's account
+// phone. "pending" (default) returns only links still usable right
+// now; "all" includes expired/revoked/exhausted history. Open links
+// (no phone) can't be "received" by anyone, so they never appear here —
+// officials see those via listInvites() above.
+export async function getMyInvitations(userId, { status = "pending" } = {}) {
+  if (!["pending", "all"].includes(status)) throw new AppError("Invalid invitation status filter", 400);
+  const user = await User.findById(userId).select("phone").lean();
+  if (!user) throw new AppError("Account not found", 404);
+
+  let phone = null;
+  try { phone = user.phone ? formatPhone(user.phone) : null; } catch { phone = null; }
+  if (!phone) return { invitations: [] };
+
+  const now = new Date();
+  const query = { phone };
+  if (status !== "all") {
+    query.revoked_at = null;
+    query.expires_at = { $gt: now };
+    query.$expr = { $lt: [{ $ifNull: ["$use_count", 0] }, { $ifNull: ["$max_uses", 100] }] };
+  }
+
+  const invitations = await ChamaInvitation.find(query)
+    .populate("chama_id", "name status")
+    .populate("invited_by", "name")
+    .sort({ createdAt: -1 })
+    .lean();
+
+  // One membership query for every Chama referenced, instead of a
+  // per-invite lookup — invite volumes per user are small but this
+  // keeps it flat regardless.
+  const chamaIds = [...new Set(invitations.map((i) => i.chama_id?._id || i.chama_id).filter(Boolean).map(String))];
+  const memberships = await ChamaMembership.find({ user_id: userId, chama_id: { $in: chamaIds } }).select("chama_id status").lean();
+  const memberByChama = new Map(memberships.map((m) => [String(m.chama_id), m]));
+  const filtered = invitations.filter((invite) => {
+    const chamaId = invite.chama_id?._id || invite.chama_id;
+    if (!chamaId) return false;
+    if ((invite.uses || []).some((use) => String(use.user_id) === String(userId))) return false;
+    const member = memberByChama.get(String(chamaId));
+    return !(member && (member.status === "active" || member.status === "pending"));
+  });
+
+  return { invitations: filtered };
+}
+
+// Respond to a phone-bound invite by id (the Invitations page lists
+// these via getMyInvitations). "accept" runs the exact same claim
+// path as the token-based accept; "decline" is acknowledged but stores
+// nothing — link invites have no per-user decline state, the link just
+// goes unused and expires.
+export async function respondToInvitation(invitationId, userId, action) {
+  if (!["accept", "decline"].includes(action)) {
+    throw new AppError("action must be 'accept' or 'decline'", 400);
+  }
+  const invite = await ChamaInvitation.findById(invitationId).select("token phone").lean();
+  if (!invite) throw new AppError("Invitation not found", 404);
+
+  const user = await User.findById(userId).select("phone").lean();
+  if (!user) throw new AppError("Account not found", 404);
+  assertInvitePhoneMatches(invite.phone, user.phone);
+
+  if (action === "decline") return { declined: true };
+  const membership = await acceptInvite(invite.token, userId);
+  return { membership };
+}
+
 // ========================================
 // MY PENDING JOIN REQUESTS
 // ========================================
@@ -286,6 +366,19 @@ export async function getMyPendingRequests(userId) {
 // Loan application/approval/disbursement now live in modules/loans/*
 // (loanApplication.service.js, loanApproval.service.js, loanDisbursement.service.js).
 // `dashboard()` above still reads ChamaLoan directly for the command-center feed.
+export async function listMeetingRecords(chamaId, { status } = {}) {
+  const query = { chama_id: chamaId };
+  if (status) {
+    if (!["scheduled", "live", "closed"].includes(status)) throw new AppError("Invalid meeting status filter", 400);
+    query.status = status;
+  }
+  return ChamaMeetingRecord.find(query)
+    .populate("created_by", "name")
+    .populate({ path: "attendance.membership_id", select: "role user_id", populate: { path: "user_id", select: "name phone" } })
+    .populate({ path: "votes.ballots.membership_id", select: "role user_id", populate: { path: "user_id", select: "name" } })
+    .sort({ createdAt: -1 })
+    .lean();
+}
 export async function createMeetingRecord(chamaId, userId, data) { if (!data.title) throw new AppError("Meeting title is required", 400); return ChamaMeetingRecord.create({ chama_id: chamaId, title: data.title, agenda: (data.agenda || []).map((text) => ({ text })), status: "live", created_by: userId }); }
 export async function checkIn(chamaId, meetingId, membership) { const meeting = await ChamaMeetingRecord.findOne({ _id: meetingId, chama_id: chamaId, status: "live" }); if (!meeting) throw new AppError("Live meeting not found", 404); if (!meeting.attendance.some((item) => String(item.membership_id) === String(membership._id))) meeting.attendance.push({ membership_id: membership._id, checked_in_at: new Date(), check_in_code: crypto.randomUUID() }); await meeting.save(); return meeting; }
 export async function vote(chamaId, meetingId, membership, voteIndex, option) { const meeting = await ChamaMeetingRecord.findOne({ _id: meetingId, chama_id: chamaId, status: "live" }); const vote = meeting?.votes?.[Number(voteIndex)]; if (!vote || !vote.options.includes(option)) throw new AppError("Vote or option not found", 404); if (vote.ballots.some((item) => String(item.membership_id) === String(membership._id))) throw new AppError("You have already voted", 409); vote.ballots.push({ membership_id: membership._id, option }); await meeting.save(); return meeting; }

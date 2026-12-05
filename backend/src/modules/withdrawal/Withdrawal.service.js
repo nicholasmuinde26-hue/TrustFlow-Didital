@@ -15,6 +15,7 @@ import { evaluatePolicyAction, ACTION_TYPES } from "../policyEngine/index.js";
 import { OPEN_LOAN_STATUSES } from "../loans/index.js";
 
 import { getMemberSavingsBalance } from "../savingsShareout/index.js";
+import { getOutflowPolicy } from "../../services/treasurerControls.service.js";
 
 import {
     toDecimal,
@@ -294,7 +295,13 @@ export const requestWithdrawal = async ({
     // ApprovalRequest — FLAG_FOR_REVIEW doesn't auto-act, it just means
     // the request carries advisory flags for the approver to see (surfaced
     // via policy_decision.reasons on the Withdrawal document itself).
+    // An explicit plan-level approval_rule wins; otherwise fall back to
+    // the chama's treasurer_controls N-of-M outflow policy so a withdrawal
+    // can never be released by a single official.
     const approvalRule = policy?.approval_rule || {};
+    const outflowPolicy = approvalRule.required_approvals
+        ? null
+        : await getOutflowPolicy(chamaId);
 
     try {
         approvalRequest = await approvalService.createRequest({
@@ -306,8 +313,8 @@ export const requestWithdrawal = async ({
             description: `Withdrawal of KES ${money(value).toFixed(2)} requested against savings plan ${contributionPlanId}.${reason ? ` Reason: ${reason}` : ""}`,
             amount: value.toFixed(2),
             initiatedByMembershipId: requestedByMembershipId,
-            requiredApprovals: approvalRule.required_approvals || 1,
-            eligibleRoles: approvalRule.eligible_roles || ["chairperson", "treasurer"],
+            requiredApprovals: approvalRule.required_approvals || outflowPolicy?.requiredSignatures || 2,
+            eligibleRoles: approvalRule.eligible_roles || outflowPolicy?.eligibleRoles || ["chairperson", "treasurer"],
             // A member must never be able to approve their own withdrawal —
             // this is never overridable, unlike other ApprovalRequest callers.
             allowInitiatorApproval: false,
@@ -367,6 +374,9 @@ export const decideWithdrawal = async ({ chamaId, withdrawalId, approverMembersh
             ? await WithdrawalPolicy.findById(withdrawal.policy_id)
             : await getActivePolicy(chamaId, withdrawal.contribution_plan_id);
         const backfillRule = backfillPolicy?.approval_rule || {};
+        const backfillOutflowPolicy = backfillRule.required_approvals
+            ? null
+            : await getOutflowPolicy(chamaId);
 
         const backfilledRequest = await approvalService.createRequest({
             chamaId,
@@ -377,8 +387,8 @@ export const decideWithdrawal = async ({ chamaId, withdrawalId, approverMembersh
             description: `Withdrawal of KES ${money(withdrawal.amount).toFixed(2)} requested against savings plan ${withdrawal.contribution_plan_id}.${withdrawal.reason ? ` Reason: ${withdrawal.reason}` : ""}`,
             amount: withdrawal.amount,
             initiatedByMembershipId: withdrawal.requested_by,
-            requiredApprovals: backfillRule.required_approvals || 1,
-            eligibleRoles: backfillRule.eligible_roles || ["chairperson", "treasurer"],
+            requiredApprovals: backfillRule.required_approvals || backfillOutflowPolicy?.requiredSignatures || 2,
+            eligibleRoles: backfillRule.eligible_roles || backfillOutflowPolicy?.eligibleRoles || ["chairperson", "treasurer"],
             allowInitiatorApproval: false,
             permissionKey: "withdrawals.approve",
             metadata: {

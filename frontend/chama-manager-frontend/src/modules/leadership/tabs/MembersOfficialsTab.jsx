@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Award,
   Check,
@@ -18,6 +18,7 @@ import MemberAvatar from "@/modules/members/components/MemberAvatar";
 import {
   useMembers,
   useAddMember,
+  useBulkImportMembers,
   useUpdateMemberRole,
   useUpdateMemberStatus,
 } from "@/modules/members/hooks/useMembers";
@@ -89,6 +90,7 @@ export default function MembersOfficialsTab({
 
   const { data: members = [], isLoading } = useMembers(type, workspaceId);
   const addMember = useAddMember(type, workspaceId);
+  const bulkImport = useBulkImportMembers(type, workspaceId);
   const updateRole = useUpdateMemberRole(type, workspaceId);
   const updateStatus = useUpdateMemberStatus(type, workspaceId);
 
@@ -103,6 +105,8 @@ export default function MembersOfficialsTab({
   const [decidingId, setDecidingId] = useState(null);
   const [roleTarget, setRoleTarget] = useState(null);
   const [selectedRole, setSelectedRole] = useState("member");
+  const [importResult, setImportResult] = useState(null);
+  const csvInputRef = useRef(null);
 
   const isSystemAdmin = ["super_admin", "sub_admin"].includes(
     String(user?.systemRole || "").toLowerCase()
@@ -142,6 +146,28 @@ export default function MembersOfficialsTab({
       say("success", "Member added.");
     } catch (error) {
       report(error, "Could not add that member.");
+    }
+  };
+
+  // Bulk onboarding: read the chosen CSV client-side and send the raw
+  // text - the backend owns parsing so column rules live in one place.
+  const handleCsvFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    try {
+      const csv = await file.text();
+      const result = await bulkImport.mutateAsync({ csv });
+      setImportResult(result);
+      if (result?.failed === 0) {
+        say("success", `Imported ${result.added} members.`);
+      } else {
+        say("error", `Imported ${result?.added ?? 0} of ${result?.total ?? 0}; ${result?.failed ?? 0} rows need attention (see below).`);
+      }
+      reload?.();
+    } catch (error) {
+      report(error, "Could not import that file.");
     }
   };
 
@@ -330,6 +356,56 @@ export default function MembersOfficialsTab({
               )}
             </button>
           </form>
+        </SectionCard>
+
+        <SectionCard
+          icon={UsersRound}
+          title="Bulk import (CSV)"
+          description="Onboard a whole member list at once. Columns: name, phone — or just phone numbers, one per line. Everyone must already have an account on the platform."
+        >
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="hidden"
+            onChange={handleCsvFile}
+          />
+          <button
+            type="button"
+            onClick={() => csvInputRef.current?.click()}
+            disabled={bulkImport.isPending}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+          >
+            {bulkImport.isPending ? (
+              <>
+                <Loader2 size={14} className="animate-spin" /> Importing
+              </>
+            ) : (
+              <>
+                <UserPlus size={14} /> Choose CSV file
+              </>
+            )}
+          </button>
+
+          {importResult && (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {importResult.added} added · {importResult.failed} failed of {importResult.total} rows
+              </p>
+              {importResult.results?.filter((row) => row.status !== "added").length > 0 && (
+                <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-slate-50 p-3 text-[11px] dark:bg-slate-800/60">
+                  {importResult.results
+                    .filter((row) => row.status !== "added")
+                    .map((row) => (
+                      <li key={row.row} className="text-slate-600 dark:text-slate-300">
+                        Row {row.row}: {row.name || row.phone || "—"} — {row.message}
+                        {row.status === "not_registered" && " (share the invite link or join code instead)"}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          )}
         </SectionCard>
 
         <SectionCard

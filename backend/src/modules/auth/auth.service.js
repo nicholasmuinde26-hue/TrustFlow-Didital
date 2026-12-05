@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import User from '../../models/User.js';
+import ChamaMembership from '../../models/ChamaMembership.js';
 import AuthHandoff from './AuthHandoff.js';
 import {
   generateAccessToken,
@@ -11,7 +12,7 @@ import {
 } from '../../utils/jwt.js';
 import AppError from '../../utils/AppError.js';
 import { formatPhone, isValidKenyanPhone } from '../../utils/phone.js';
-import { buildUserProfileUpdates } from '../../utils/Userprofile.js';
+import { assertSensitiveProfileEditsAllowed, buildUserProfileUpdates } from '../../utils/Userprofile.js';
 import env from '../../config/env.js';
 import {
   getAvailableOtpChannels,
@@ -19,6 +20,7 @@ import {
   deliverOtp,
 } from '../../services/notifications/otpDelivery.service.js';
 import { ingestEvent as ingestSecurityEvent } from '../security/index.js';
+import { refreshUserVerification, assertNotJunior } from '../verification/verification.service.js';
 
 // ========================================
 // SECURITY TELEMETRY (failed logins / OTP attempts)
@@ -158,6 +160,7 @@ export const sendOtp = async ({ phone, email, identifier, channel }) => {
 
   let user;
   let formattedPhone;
+  let isNewUser = false;
 
   if (term.includes('@')) {
     if (!isValidEmail(term)) {
@@ -187,6 +190,7 @@ export const sendOtp = async ({ phone, email, identifier, channel }) => {
         status: 'unverified',
         isPhoneVerified: false,
       });
+      isNewUser = true;
     }
   }
 
@@ -196,6 +200,21 @@ export const sendOtp = async ({ phone, email, identifier, channel }) => {
 
   return {
     otpRequired: true,
+    // Phone-first sign-in: the client uses these to decide whether the
+    // post-OTP step is "finish your profile" (new/stub account) or
+    // straight into workspace/personal routing (returning user).
+    isNewUser,
+    // A provisioned stub already has a name (admin keyed it in), so name
+    // alone can't tell us they still owe a profile. The flag is the truth;
+    // legacy accounts that predate it count as complete when they have a
+    // name AND a birth year (both collected by the old register form).
+    needsProfile: !(
+      user.profile_completed_at ||
+      (user.name?.trim().length >= 2 && user.birth_year)
+    ),
+    // Prefill hint for the profile step — lets a provisioned member
+    // confirm or correct the name the admin typed, not skip it.
+    profileName: user.name || null,
     message: env.demoOtpAutofill
       ? 'Demo OTP generated and autofilled.'
       : `OTP sent successfully via ${usedChannel} to ${
@@ -254,7 +273,7 @@ export const getOtpChannelsForPhone = async ({ phone, email, identifier }) => {
 // REGISTER USER (Password + Mandatory OTP)
 // ========================================
 
-export const registerUser = async ({ name, phone, password, email, channel }) => {
+export const registerUser = async ({ name, phone, password, email, channel, birthYear }) => {
   // 1. Input validations
   if (!name || !name.trim()) {
     throw new AppError('Name is required', 400);
@@ -264,13 +283,13 @@ export const registerUser = async ({ name, phone, password, email, channel }) =>
     throw new AppError('Phone number is required', 400);
   }
 
-  if (!password) {
-    throw new AppError('Password is required', 400);
-  }
-
-  if (password.length < 8) {
+  // Password is OPTIONAL: sign-up is phone + OTP first (passwordless).
+  // Existing users keep theirs; new users can add one later. A provided
+  // password still has to meet the minimum length.
+  if (password !== undefined && password !== null && password !== '' && password.length < 8) {
     throw new AppError('Password must be at least 8 characters', 400);
   }
+  const hasPassword = typeof password === 'string' && password.length > 0;
 
   // 2. Phone format validation
   const formattedPhone = formatPhone(phone);
@@ -307,15 +326,17 @@ export const registerUser = async ({ name, phone, password, email, channel }) =>
     throw new AppError('A user with this phone number already exists', 409);
   }
 
-  // 5. Hash password
-  const hashedPassword = await bcrypt.hash(password, 10);
+  // 5. Hash password (only when one was provided — passwordless sign-up)
+  const hashedPassword = hasPassword ? await bcrypt.hash(password, 10) : undefined;
 
   // 6. Create/Update user in 'unverified' status
   let user;
   if (existingUser && existingUser.status === 'unverified') {
     existingUser.name = name.trim();
-    existingUser.password = hashedPassword;
+    if (hashedPassword) existingUser.password = hashedPassword;
     if (trimmedEmail) existingUser.email = trimmedEmail;
+    if (birthYear && !existingUser.birth_year) existingUser.birth_year = birthYear;
+    existingUser.profile_completed_at = new Date();
     user = await existingUser.save();
   } else {
     const isSuperAdmin = Boolean(
@@ -327,10 +348,12 @@ export const registerUser = async ({ name, phone, password, email, channel }) =>
     user = await User.create({
       name: name.trim(),
       phone: formattedPhone,
-      password: hashedPassword,
+      ...(hashedPassword ? { password: hashedPassword } : {}),
+      ...(birthYear ? { birth_year: birthYear } : {}),
       email: trimmedEmail || null,
       status: 'unverified',
       isPhoneVerified: false,
+      profile_completed_at: new Date(),
       systemRole: isSuperAdmin ? 'super_admin' : 'user',
     });
   }
@@ -567,6 +590,17 @@ export const verifyOtp = async ({ phone, email, identifier, otpCode, context }) 
     user.status = 'active';
   }
 
+  // Claim provisioned seats: an admin may have assigned this person an
+  // official role (chairperson/treasurer/...) before they ever logged
+  // in. Those memberships sit 'pending' with claim_pending until the
+  // phone is proven — which just happened. Activate them now.
+  // (Verification-level gating for official roles arrives with the
+  // verification ladder; phone proof is the P0 bar.)
+  await ChamaMembership.updateMany(
+    { user_id: user._id, claim_pending: true, status: 'pending' },
+    { $set: { status: 'active', accepted_at: new Date(), claim_pending: false } }
+  );
+
   if (
     user.email &&
     env?.superAdminEmail &&
@@ -574,6 +608,14 @@ export const verifyOtp = async ({ phone, email, identifier, otpCode, context }) 
     user.systemRole !== 'super_admin'
   ) {
     user.systemRole = 'super_admin';
+  }
+
+  // Populate the person-level verification doc — phone proof just moved
+  // the account to at least L0. Best-effort: never block login on it.
+  try {
+    await refreshUserVerification(user._id);
+  } catch (err) {
+    console.error(JSON.stringify({ level: 'warn', event: 'verification_refresh_failed', userId: String(user._id), error: err.message }));
   }
 
   // Issue Short-Lived Access + Refresh Tokens
@@ -693,6 +735,60 @@ export const getCurrentUser = async (userId) => {
 //
 // ========================================
 
+// ========================================
+// COMPLETE PROFILE (post-OTP, phone-first sign-up)
+// ========================================
+//
+// Phone-first registration collects the phone + OTP first, then asks
+// "what should we call you?" plus birth year and intent. This endpoint
+// is the second half: it fills those fields on the now-verified account.
+// Idempotent — safe to call again to update intent later.
+//
+
+export const SIGNUP_INTENTS = ['invited', 'join', 'create', 'personal', 'business'];
+
+export const completeProfile = async (userId, { name, birthYear, intent }) => {
+  const user = await User.findById(userId);
+  if (!user) throw new AppError('User not found', 404);
+
+  if (name !== undefined) {
+    const clean = String(name || '').trim();
+    if (clean.length < 2 || clean.length > 100) {
+      throw new AppError('Name must be between 2 and 100 characters', 400);
+    }
+    user.name = clean;
+  }
+
+  if (birthYear !== undefined && birthYear !== null) {
+    const by = Number(birthYear);
+    const currentYear = new Date().getFullYear();
+    if (!Number.isInteger(by) || by < 1900 || by > currentYear) {
+      throw new AppError(`Birth year must be between 1900 and ${currentYear}`, 400);
+    }
+    user.birth_year = by;
+  }
+
+  if (intent !== undefined) {
+    if (intent !== null && !SIGNUP_INTENTS.includes(intent)) {
+      throw new AppError(`intent must be one of: ${SIGNUP_INTENTS.join(', ')}`, 400);
+    }
+    user.signup_intent = intent || null;
+  }
+
+  user.profile_completed_at = new Date();
+
+  await user.save();
+
+  // Birth year feeds the verification ageBand (junior/adult limits).
+  try {
+    await refreshUserVerification(userId);
+  } catch (err) {
+    console.error(JSON.stringify({ level: 'warn', event: 'verification_refresh_failed', userId: String(userId), error: err.message }));
+  }
+
+  return user;
+};
+
 export const updateCurrentUser = async (userId, updates) => {
   const user = await User.findById(userId);
 
@@ -707,6 +803,16 @@ export const updateCurrentUser = async (userId, updates) => {
   if (user.status === 'suspended') {
     throw new AppError('This user account has been suspended', 403);
   }
+
+  // Juniors don't provide government ID numbers — no ID is collected
+  // for under-18 accounts (data-minimisation + consent rules).
+  if (updates?.id_number !== undefined) {
+    await assertNotJunior(userId, 'add an ID number');
+  }
+
+  // Self-service edits can't rewrite verified identity fields (phone, ID
+  // number) — those go through an official or admin.
+  assertSensitiveProfileEditsAllowed({ targetUser: user, updates });
 
   const set = await buildUserProfileUpdates({
     targetUser: user,

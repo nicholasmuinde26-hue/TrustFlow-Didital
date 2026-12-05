@@ -1,5 +1,5 @@
-import Chama from '../models/Chama.js';
 import { runCalendarForChama } from '../modules/contributionPlan/index.js';
+import { chamasWithModule } from './moduleGate.js';
 
 let running = false;
 
@@ -7,7 +7,9 @@ async function execute() {
   if (running) return;
   running = true;
   try {
-    const chamas = await Chama.find({ status: 'active' }).select('_id');
+    // Only chamas with contributions enabled get calendar runs - a switched
+    // off module must not keep generating obligations or notifications.
+    const chamas = await chamasWithModule('contributions');
     for (const chama of chamas) {
       try {
         await runCalendarForChama({ chamaId: chama._id });

@@ -10,6 +10,8 @@ import { DialogHost, ToastHost } from '../src/components/DialogHost';
 import AssistantFab from '../src/components/AssistantFab';
 import PendingPaymentReconciler from '../src/features/payments/PendingPaymentReconciler';
 import PushRegistrar from '../src/realtime/PushRegistrar';
+import OfflineQueueSync from '../src/offline/useOfflineQueue';
+import NextDueWidgetSync from '../src/widgets/NextDueWidgetSync';
 import { RealtimeEvents } from '../src/realtime/useRealtimeEvents';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
 import { ThemeProvider } from '../src/theme/ThemeContext';
@@ -27,6 +29,8 @@ export default function RootLayout() {
             <WorkspaceProvider>
               <PendingPaymentReconciler />
               <PushRegistrar />
+              <OfflineQueueSync />
+              <NextDueWidgetSync />
               <RealtimeEvents />
               <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
                 <Stack.Screen name="index" />

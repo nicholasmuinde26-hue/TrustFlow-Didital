@@ -1,0 +1,45 @@
+{
+  "_comment": "Canonical role vocabulary shared by the web app, mobile app, and backend. Permission helper FUNCTIONS stay in each client (Permissions.js / permissions.ts); the role LISTS they operate on live here so the three apps cannot drift apart.",
+
+  "chamaBackedTypes": ["chama", "burial-chama"],
+
+  "systemRoles": ["super_admin", "sub_admin"],
+
+  "roles": {
+    "chama": ["member", "treasurer", "secretary", "auditor", "chairperson", "committee_member", "patron"],
+    "contributionGroup": ["member", "co_organizer", "organizer"],
+    "groupAssignable": ["member", "co_organizer"]
+  },
+
+  "managers": {
+    "chama": ["treasurer", "chairperson"],
+    "contributionGroup": ["organizer", "co_organizer"]
+  },
+
+  "capabilitiesOfficials": ["chairperson", "treasurer", "secretary", "vice_chairperson", "organizer", "co_organizer"],
+
+  "directoryOfficials": ["chairperson", "treasurer", "secretary", "auditor", "committee_member", "vice_chairperson", "vice chairperson", "organizer", "co_organizer"],
+
+  "announcementManagerRoles": ["chairperson", "treasurer", "secretary"],
+
+  "announcementApprovers": {
+    "chama": ["chairperson", "secretary"],
+    "contribution-group": ["organizer"]
+  },
+
+  "pollOfficials": ["chairperson", "secretary", "treasurer", "committee_member"],
+
+  "booksOfficials": ["chairperson", "treasurer", "auditor"],
+
+  "loanOfficials": ["treasurer", "chairperson", "secretary", "auditor", "committee_member"],
+
+  "payoutOfficials": ["treasurer", "chairperson", "secretary", "auditor", "committee_member"],
+
+  "withdrawalViewAllRoles": ["treasurer", "chairperson", "secretary", "auditor"],
+
+  "disputesManagerRoles": ["secretary", "treasurer", "chairperson"],
+
+  "ratingViewerRoles": ["treasurer", "auditor"],
+
+  "leadershipDeskRoles": ["chairperson", "treasurer", "secretary"]
+}

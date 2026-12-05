@@ -37,7 +37,7 @@ export default function PublicChamaProfilePage() {
   }, [chamaId]);
 
   if (!profile && !error) return <main className="grid min-h-screen place-items-center bg-slate-50 text-slate-500">Loading group profile…</main>;
-  if (error) return <main className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="max-w-md rounded-3xl bg-white p-8 text-center shadow-xl"><ShieldCheck className="mx-auto mb-3 text-emerald-600" /><h1 className="text-xl font-bold">Profile unavailable</h1><p className="mt-2 text-slate-500">{error}</p><Link to="/" className="mt-5 inline-flex items-center gap-2 text-emerald-700">Go to ChamaManager <ArrowRight size={16} /></Link></div></main>;
+  if (error) return <main className="grid min-h-screen place-items-center bg-slate-50 p-6"><div className="max-w-md rounded-3xl bg-white p-8 text-center shadow-xl"><ShieldCheck className="mx-auto mb-3 text-emerald-600" /><h1 className="text-xl font-bold">Profile unavailable</h1><p className="mt-2 text-slate-500">{error}</p><Link to="/" className="mt-5 inline-flex items-center gap-2 text-emerald-700">Go to VeriCircle <ArrowRight size={16} /></Link></div></main>;
 
   const management = profile.management || [];
   const members = profile.members || [];
@@ -57,7 +57,7 @@ export default function PublicChamaProfilePage() {
         <header className="relative bg-gradient-to-br from-emerald-800 to-teal-600 text-white">
           {profile.cover_url && <img src={profile.cover_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" />}
           <div className="relative px-7 py-10 sm:px-10">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-100">ChamaManager · Group profile</p>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-100">VeriCircle · Group profile</p>
             <div className="mt-4 flex items-center gap-4">
               {profile.logo_url && <img src={profile.logo_url} alt={`${profile.name} logo`} className="h-16 w-16 shrink-0 rounded-2xl border-2 border-white/60 bg-white object-cover shadow-lg sm:h-20 sm:w-20" />}
               <div className="min-w-0">
@@ -99,7 +99,7 @@ export default function PublicChamaProfilePage() {
 
           <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-6">
             <p className="max-w-md text-xs text-slate-500">This profile is maintained by the Chama. Only people who chose to be public appear above. Identity documents, balances and financial information are private.</p>
-            <div className="flex gap-3">{profile.contact_email && <a className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold" href={`mailto:${profile.contact_email}`}>Contact group</a>}<Link to="/register" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Join ChamaManager <ArrowRight size={15} /></Link></div>
+            <div className="flex gap-3">{profile.contact_email && <a className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold" href={`mailto:${profile.contact_email}`}>Contact group</a>}<Link to="/register" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Join VeriCircle <ArrowRight size={15} /></Link></div>
           </footer>
         </div>
       </article>

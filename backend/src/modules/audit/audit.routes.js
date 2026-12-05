@@ -22,6 +22,8 @@ import {
   requireChamaMember
 } from '../../middleware/chama.middleware.js';
 
+import { requireModule } from '../../middleware/module.middleware.js';
+
 
 const router = express.Router();
 
@@ -40,6 +42,7 @@ router.get(
   '/:chamaId/trust-timeline',
   protect,
   requireChamaMember,
+  requireModule('trust'),
   getChamaTrustTimelineController
 );
 
@@ -70,6 +73,7 @@ router.get(
   '/:chamaId/trust-timeline/verify',
   protect,
   requireChamaMember,
+  requireModule('trust'),
   verifyChamaAuditChainController
 );
 

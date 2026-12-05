@@ -12,6 +12,7 @@ import { requireViewAllContributions } from '../../middleware/contributionsAcces
 const router = express.Router({ mergeParams: true });
 
 router.use(protect, requireChamaMember);
+router.use(requireModule('contributions'));
 
 // Any active member can see their own month-by-month calendar and
 // reminders - this is what the member dashboard reads.

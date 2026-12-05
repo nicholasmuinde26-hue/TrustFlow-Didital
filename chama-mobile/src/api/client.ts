@@ -1,4 +1,4 @@
-import axios, { create } from 'axios';
+import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import {
@@ -15,7 +15,7 @@ if (!baseURL) {
   console.warn('Set EXPO_PUBLIC_API_URL in chama-mobile/.env before signing in.');
 }
 
-const api = create({
+const api = axios.create({
   baseURL: baseURL || 'http://localhost:5000/api',
   headers: { 'Content-Type': 'application/json' },
   timeout: 20000,

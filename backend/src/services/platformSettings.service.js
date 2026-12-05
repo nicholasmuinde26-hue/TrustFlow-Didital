@@ -38,7 +38,7 @@ export async function maintenanceGuard(req, res, next) {
     return res.status(503).json({
       success: false,
       code: 'MAINTENANCE_MODE',
-      message: settings.maintenanceMessage || 'ChamaManager is under scheduled maintenance. Please check back soon.',
+      message: settings.maintenanceMessage || 'VeriCircle is under scheduled maintenance. Please check back soon.',
     });
   } catch {
     return next(); // never let settings lookup take the API down

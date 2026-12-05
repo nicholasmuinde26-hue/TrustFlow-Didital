@@ -7,6 +7,8 @@ import Chama from "../../models/Chama.js";
 import { notifyWorkspace } from "../../services/workspaceNotify.js";
 
 import AppError from "../../utils/AppError.js";
+import env from "../../config/env.js";
+import { getAgeBand } from "../verification/verification.service.js";
 import { ingestEvent as ingestSecurityEvent } from "../security/index.js";
 
 
@@ -193,14 +195,67 @@ const getActiveTreasurerMembership = (
 //
 // ============================================================
 
-const resolvePayoutApprovalPlan = async (chamaId, recipientMembership, session) => {
+const resolvePayoutApprovalPlan = async (chamaId, recipientMembership, session, outflowPolicy = null) => {
+
+    // ----------------------------------------------------
+    // CONFIGURABLE N-OF-M POLICY (treasurer_controls.outflows)
+    // ----------------------------------------------------
+    //
+    // When the chama has enabled a signatory policy, the payout
+    // needs `required_signatures` DISTINCT officials drawn from
+    // `eligible_roles` (default 2-of-3: chairperson, secretary,
+    // treasurer). The recipient is still always recused — one
+    // official can never release money to themselves.
+    // ----------------------------------------------------
+
+    if (outflowPolicy?.required_signatures) {
+
+        const signerRoles = outflowPolicy.eligible_roles?.length
+            ? outflowPolicy.eligible_roles
+            : [...PAYOUT_OFFICIAL_ROLES];
+
+        const requiredCount = Math.min(
+            outflowPolicy.required_signatures,
+            signerRoles.length
+        );
+
+        const availableCount = await ChamaMembership.countDocuments({
+            chama_id: chamaId,
+            _id: { $ne: recipientMembership._id },
+            status: "active",
+            role: { $in: signerRoles },
+        }).session(session);
+
+        if (availableCount < requiredCount) {
+            throw new AppError(
+                `This payout needs ${requiredCount} distinct officials to approve it, but only ` +
+                `${availableCount} eligible signatory(ies) are currently active. The payout ` +
+                `cannot proceed until enough independent officials are available.`,
+                400
+            );
+        }
+
+        return {
+            requiredRoles: signerRoles,
+            recusalQuorumRequired: 0,
+            requiredSignatureCount: requiredCount,
+            signerRoles,
+            policyDriven: true,
+        };
+    }
 
     const recipientRole = recipientMembership.role;
     const recusedRoles = BASE_PAYOUT_APPROVAL_ROLES.filter(role => role === recipientRole);
     const requiredRoles = BASE_PAYOUT_APPROVAL_ROLES.filter(role => role !== recipientRole);
 
     if (!recusedRoles.length) {
-        return { requiredRoles, recusalQuorumRequired: 0 };
+        return {
+            requiredRoles,
+            recusalQuorumRequired: 0,
+            requiredSignatureCount: null,
+            signerRoles: null,
+            policyDriven: false,
+        };
     }
 
     const quorumRequired = 1;
@@ -226,7 +281,13 @@ const resolvePayoutApprovalPlan = async (chamaId, recipientMembership, session) 
         );
     }
 
-    return { requiredRoles, recusalQuorumRequired: quorumRequired };
+    return {
+        requiredRoles,
+        recusalQuorumRequired: quorumRequired,
+        requiredSignatureCount: null,
+        signerRoles: null,
+        policyDriven: false,
+    };
 
 };
 
@@ -710,6 +771,31 @@ export const startPayout = async ({
         }
 
 
+        // ----------------------------------------------------
+        // 7a. Junior payout cap
+        // ----------------------------------------------------
+        //
+        // Under-18 recipients may only receive payouts up to
+        // JUNIOR_PAYOUT_CAP (default KES 5,000). Larger rounds are
+        // blocked outright — the group should rotate the junior out of
+        // payout_position or wait until they turn 18.
+        //
+
+        if (recipient?.user_id) {
+            const recipientBand = await getAgeBand(recipient.user_id);
+            if (recipientBand === 'minor') {
+                const cap = Number(env.juniorPayoutCap) || 5000;
+                const amountNum = Number(amount.toString());
+                if (!Number.isFinite(amountNum) || amountNum > cap) {
+                    throw new AppError(
+                        `This round's recipient is a Junior account — payouts are capped at KES ${cap.toLocaleString()} until they turn 18.`,
+                        403
+                    );
+                }
+            }
+        }
+
+
 
 
 
@@ -724,7 +810,8 @@ export const startPayout = async ({
             await resolvePayoutApprovalPlan(
                 chamaId,
                 recipient,
-                session
+                session,
+                chama?.treasurer_controls?.outflows || null
             );
 
 
@@ -772,7 +859,16 @@ export const startPayout = async ({
                         approvalPlan.requiredRoles,
 
                     recusal_quorum_required:
-                        approvalPlan.recusalQuorumRequired
+                        approvalPlan.recusalQuorumRequired,
+
+                    required_signature_count:
+                        approvalPlan.requiredSignatureCount,
+
+                    signer_roles:
+                        approvalPlan.signerRoles,
+
+                    initiated_by:
+                        created_by
 
                 }],
 
@@ -1116,6 +1212,30 @@ export const approvePayout = async ({
 
 
 
+        // ----------------------------------------------------
+        // 3b. Maker-checker — whoever created the payout can
+        //     never be one of the signatories on it.
+        // ----------------------------------------------------
+
+
+        const isSignaturePolicy =
+            Number(payout.required_signature_count || 0) > 0;
+
+        if(
+            isSignaturePolicy &&
+            payout.initiated_by &&
+            String(membership.user_id) === String(payout.initiated_by)
+        ){
+
+            throw new AppError(
+                "Maker-checker: You cannot approve a payout you initiated.",
+                403
+            );
+
+        }
+
+
+
 
         // ----------------------------------------------------
         // 4. Role eligibility — must hold a still-required seat,
@@ -1124,9 +1244,11 @@ export const approvePayout = async ({
 
 
         const requiredRoles =
-            (payout.required_approval_roles && payout.required_approval_roles.length > 0)
-                ? payout.required_approval_roles
-                : BASE_PAYOUT_APPROVAL_ROLES;
+            (payout.signer_roles && payout.signer_roles.length > 0)
+                ? payout.signer_roles
+                : (payout.required_approval_roles && payout.required_approval_roles.length > 0)
+                    ? payout.required_approval_roles
+                    : BASE_PAYOUT_APPROVAL_ROLES;
 
         const quorumRequired =
             Number(payout.recusal_quorum_required || 0);
@@ -1198,28 +1320,40 @@ export const approvePayout = async ({
         const approvedDecisions =
             payout.approvals.filter(a => a.decision === 'approved');
 
-        const approvedRoles =
-            new Set(approvedDecisions.map(a => a.role));
-
-        const allRequiredRolesApproved =
-            requiredRoles.every(role => approvedRoles.has(role));
-
         let quorumMet = true;
 
-        if(quorumRequired > 0){
+        if (isSignaturePolicy) {
+            // N-of-M: count DISTINCT signatories, not distinct roles —
+            // two treasurers can't both count toward a 2-of-3 rule.
+            const signatureCount = new Set(
+                approvedDecisions.map(a => String(a.membership_id))
+            ).size;
 
-            const quorumFillers = new Set(
-                approvedDecisions
-                    .filter(a => !requiredRoles.includes(a.role))
-                    .map(a => String(a.membership_id))
-            );
+            quorumMet = signatureCount >= Number(payout.required_signature_count);
+        } else {
+            const approvedRoles =
+                new Set(approvedDecisions.map(a => a.role));
 
-            quorumMet = quorumFillers.size >= quorumRequired;
+            const allRequiredRolesApproved =
+                requiredRoles.every(role => approvedRoles.has(role));
 
+            if(quorumRequired > 0){
+
+                const quorumFillers = new Set(
+                    approvedDecisions
+                        .filter(a => !requiredRoles.includes(a.role))
+                        .map(a => String(a.membership_id))
+                );
+
+                quorumMet = quorumFillers.size >= quorumRequired;
+
+            } else {
+                quorumMet = allRequiredRolesApproved;
+            }
         }
 
 
-        if(allRequiredRolesApproved && quorumMet){
+        if(quorumMet){
 
             payout.status = "approved";
             payout.approved_by = membership._id;

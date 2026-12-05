@@ -363,7 +363,7 @@ function BurialCoverWalletPage() {
       <header>
         <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">Burial welfare</p>
         <h1 className="mt-2 text-3xl font-black text-slate-950 dark:text-mist">Your cover</h1>
-        <p className="mt-1 text-sm text-slate-500">Your contributions support the shared fund; they do not build a withdrawable personal balance.</p>
+        <p className="mt-1 text-sm text-slate-500">Your burial cover and the shared welfare fund. Welfare dues and case levies are paid separately — there is no personal wallet balance.</p>
       </header>
 
       <section className="grid gap-4 md:grid-cols-2" aria-label="Burial cover and fund health">

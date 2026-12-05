@@ -106,6 +106,24 @@ const chamaMembershipSchema = new mongoose.Schema(
     },
 
     // ======================================
+    // PROVISIONED CLAIM
+    // ======================================
+    //
+    // Set on 'pending' memberships that an admin PROVISIONED (workspace
+    // approval assigning an official seat) rather than the person
+    // requesting. The seat stays pending until the account's phone is
+    // proven by OTP — verifyOtp flips isPhoneVerified and auto-activates
+    // claim_pending seats. Stops an unverified placeholder inheriting
+    // an official role before anyone proves they control the phone it
+    // was provisioned for.
+    //
+    claim_pending: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+
+    // ======================================
     // PAYOUT POSITION
     // ======================================
     //
@@ -193,7 +211,11 @@ const chamaMembershipSchema = new mongoose.Schema(
       waiting_period_ends_at: { type: Date, default: null },
       last_assessed_at: { type: Date, default: null },
       lapse_reason: { type: String, trim: true, maxlength: 300, default: null },
-      reinstated_at: { type: Date, default: null }
+      reinstated_at: { type: Date, default: null },
+      // Last coverage status the member was notified about — dedupes repeat
+      // BURIAL_COVERAGE_CHANGED alerts when the stored status flaps between
+      // assessment paths.
+      status_notified: { type: String, default: null }
     },
 
     // Burial welfare contribution class for this membership. Null keeps

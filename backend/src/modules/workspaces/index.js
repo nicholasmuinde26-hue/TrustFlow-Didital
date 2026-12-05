@@ -14,4 +14,16 @@ export {
   adminConfigureWorkspaceModules,
   adminDecideModuleChange,
 } from './workspacemodulechange.service.js';
+export {
+  templateSpecsFromConstants,
+  seedTemplates,
+  getTemplate,
+  resolveTemplateModules,
+  buildConfigFromTemplate,
+  previewTemplateApply,
+  applyTemplateToWorkspaces,
+  rollbackTemplateApply,
+  listTemplates,
+  updateTemplate,
+} from './workspaceTemplate.service.js';
 export { getWorkspaceDashboard } from './workspaceDashboard.service.js';

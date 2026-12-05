@@ -35,6 +35,7 @@ import {
   getPortfolioDashboardController,
 } from "./chamaAsset.controller.js";
 import { createLeaseController, listLeasesController } from "./assetLease.controller.js";
+import { createComplianceObligationController, listComplianceObligationsController } from "./assetCompliance.controller.js";
 import {
   listReportPeriodsController,
   submitManagerReportController,
@@ -152,6 +153,13 @@ router.post("/:assetId/valuation", protect, requireChamaMember, requireModule('a
 // for everything that operates on an existing lease.
 router.post("/:assetId/leases", protect, requireChamaMember, requireModule('assets'), requireChamaTreasurerOrChairperson, createLeaseController);
 router.get("/:assetId/leases", protect, requireChamaMember, requireModule('assets'), listLeasesController);
+
+// Compliance obligations — recurring dues owed to an outside authority
+// because the chama owns this asset (land rates, a business permit).
+// See assetCompliance.routes.js (mounted at /chamas/:chamaId/compliance-obligations)
+// for everything that operates on an existing obligation/cycle.
+router.post("/:assetId/compliance", protect, requireChamaMember, requireModule('assets'), requireChamaTreasurerOrChairperson, createComplianceObligationController);
+router.get("/:assetId/compliance", protect, requireChamaMember, requireModule('assets'), listComplianceObligationsController);
 router.post("/:assetId/funding", protect, requireChamaMember, requireModule('assets'), requireChamaTreasurerOrChairperson, fundChamaBusinessController);
 router.post("/:assetId/distributions", protect, requireChamaMember, requireModule('assets'), requireChamaTreasurerOrChairperson, createProfitDistributionController);
 router.get("/:assetId/transactions", protect, requireChamaMember, requireModule('assets'), listChamaAssetTransactionsController);

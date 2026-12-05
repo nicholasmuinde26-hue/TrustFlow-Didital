@@ -28,7 +28,7 @@ export default function TrustScoreScreen() {
     queryKey: ['trust-score', workspaceId],
     enabled: Boolean(workspaceId),
     queryFn: async () => {
-      const res = unwrap<any>(await api.get(`/workspaces/${workspaceId}/trust-score`));
+      const res = unwrap<any>(await api.get(`/chamas/${workspaceId}/trust-score`));
       return res;
     },
     staleTime: 60_000,

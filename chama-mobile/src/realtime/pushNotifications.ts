@@ -65,6 +65,35 @@ function ensureAndroidChannel(Notifications: NotificationsModule) {
   });
 }
 
+// Action categories — the backend tags payment/approval pushes with these
+// categoryIds and the OS renders the buttons. Taps arrive in PushRegistrar
+// with `actionIdentifier` set.
+const NOTIFICATION_CATEGORIES: { id: string; actions: { identifier: string; title: string }[] }[] = [
+  {
+    id: 'payment-due',
+    actions: [
+      { identifier: 'pay-now', title: 'Pay now' },
+      { identifier: 'later', title: 'Later' },
+    ],
+  },
+  {
+    id: 'approval-request',
+    actions: [{ identifier: 'review', title: 'Review' }],
+  },
+];
+
+async function ensureNotificationCategories(Notifications: NotificationsModule) {
+  for (const cat of NOTIFICATION_CATEGORIES) {
+    try {
+      await Notifications.setNotificationCategoryAsync(cat.id, cat.actions.map((a) => ({
+        identifier: a.identifier,
+        buttonTitle: a.title,
+        options: { opensAppToForeground: a.identifier !== 'later' },
+      })));
+    } catch { /* category registration is best-effort */ }
+  }
+}
+
 /**
  * Request permission, fetch the Expo push token and register it with the
  * backend. Safe to call repeatedly — registration upserts by token.
@@ -74,6 +103,8 @@ function ensureAndroidChannel(Notifications: NotificationsModule) {
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
   const Notifications = getNotifications();
   if (!Notifications || !Device.isDevice) return null;
+
+  await ensureNotificationCategories(Notifications);
 
   Notifications.setNotificationHandler({
     handleNotification: async () => ({

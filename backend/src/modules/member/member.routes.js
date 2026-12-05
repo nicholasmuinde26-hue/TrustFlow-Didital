@@ -2,6 +2,7 @@ import express from 'express';
 
 import {
   addMemberController,
+  bulkImportMembersController,
   getMemberController,
   updateMemberRoleController,
   updateMemberStatusController,
@@ -42,6 +43,12 @@ import {
   requirePermission,
   requireResourceOwnership
 } from '../../middleware/permission.middleware.js';
+
+import {
+  attestMemberController,
+  revokeAttestationController,
+  listMemberVouchesController,
+} from '../verification/vouch.controller.js';
 
 
 // ========================================
@@ -104,6 +111,19 @@ router.post(
   requireLeadershipSession,
   requirePermission('members.create'),
   addMemberController
+);
+
+// Bulk onboarding from a CSV (or a JSON rows array). Same gates as the
+// single add - treasurer/chairperson inside an unlocked Leadership
+// Desk - because it creates memberships at scale.
+router.post(
+  '/:chamaId/members/bulk-import',
+  protect,
+  requireChamaMember,
+  requireChamaTreasurerOrChairperson,
+  requireLeadershipSession,
+  requirePermission('members.create'),
+  bulkImportMembersController
 );
 
 
@@ -444,6 +464,45 @@ router.patch(
   requireChamaChairperson,
   requireLeadershipSession,
   removeMemberController
+);
+
+
+// ========================================
+// VERIFICATION VOUCHING (L2 "vouched")
+// ========================================
+//
+// POST   /:chamaId/members/:memberId/attest
+//        Vouch for a member — counts toward their L2 level in this
+//        workspace. Attester: active member + bound device (L1),
+//        monthly cap, no self-vouch, no juniors.
+//
+// GET    /:chamaId/members/:memberId/attestations
+//        Transparency list of live + revoked vouches.
+//
+// POST   /:chamaId/attestations/:attestationId/revoke
+//        Attester or workspace official revokes a vouch; the subject's
+//        level drops automatically since only live attestations count.
+//
+
+router.post(
+  '/:chamaId/members/:memberId/attest',
+  protect,
+  requireChamaMember,
+  attestMemberController
+);
+
+router.get(
+  '/:chamaId/members/:memberId/attestations',
+  protect,
+  requireChamaMember,
+  listMemberVouchesController
+);
+
+router.post(
+  '/:chamaId/attestations/:attestationId/revoke',
+  protect,
+  requireChamaMember,
+  revokeAttestationController
 );
 
 

@@ -1,4 +1,5 @@
-import { canManageMembers, canManageSavingsShareout, canViewFullBooks } from '../permissions/permissions';
+import SHARED_ROLES from '../../../shared/roles.json';
+import { canManageBurialChamaSetup, canManageMembers, canManageSavingsShareout, canViewCommandCenter, canViewFullBooks } from '../permissions/permissions';
 
 export type NavTab = 'home' | 'money' | 'chama' | 'inbox' | 'me';
 
@@ -7,7 +8,9 @@ export type WorkspaceShell = 'chama' | 'burial' | 'group' | 'business' | 'unsupp
 export type MobileNavItem = {
   key: string;
   tab: NavTab;
-  label: string;
+  // Label can be per-shell wording ({ chama, burial }) matching the web's
+  // by(chama, burial) navigation — resolved in useMobileNav.
+  label: string | { chama: string; burial?: string };
   icon: string;              // Ionicons glyph name
   module: string | null;     // null = always shown; must match workspace.modules key
   role?: string[];           // absent = all roles; e.g. ['chairperson','treasurer']
@@ -29,27 +32,39 @@ export const AREA_COLORS = {
   burial:     '#dc2626', // red-600
 };
 
-// Roles treated as "officials" for directory/leadership purposes.
-// Mirrors the web's governance roles (Permissions.js CHAMA_ROLES) —
-// auditor and committee_member hold official responsibilities too.
-export const OFFICIAL_ROLES = ['chairperson', 'treasurer', 'secretary', 'auditor', 'committee_member', 'vice_chairperson', 'vice chairperson', 'organizer', 'co_organizer'];
+// Roles treated as "officials" for directory/leadership purposes — sourced
+// from shared/roles.json (directoryOfficials) so web, mobile and backend
+// cannot drift. auditor and committee_member hold official responsibilities.
+export const OFFICIAL_ROLES = SHARED_ROLES.directoryOfficials;
 
 export const MOBILE_NAV_REGISTRY: MobileNavItem[] = [
   // ── HOME tab ──────────────────────────────────────────────────────────
   { key: 'overview',         tab: 'home',  module: null,            icon: 'home-outline',          label: 'Home',                tier: 1, areaColor: AREA_COLORS.overview },
 
   // ── MONEY tab ─────────────────────────────────────────────────────────
-  { key: 'wallet',           tab: 'money', module: 'finance_core',  icon: 'wallet-outline',        label: 'My Wallet',           tier: 1, areaColor: AREA_COLORS.money },
-  { key: 'contributions',    tab: 'money', module: 'contributions', icon: 'cash-outline',          label: 'Contributions',       tier: 1, areaColor: AREA_COLORS.money },
+  { key: 'wallet',           tab: 'money', module: 'finance_core',  icon: 'wallet-outline',        label: 'My Wallet',           tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
+  { key: 'contributions',    tab: 'money', module: 'contributions', icon: 'cash-outline',          label: { chama: 'Contributions', burial: 'Welfare Contributions' }, tier: 1, areaColor: AREA_COLORS.money },
+  { key: 'chama-contributions', tab: 'money', module: 'contributions', icon: 'reader-outline',    label: 'Chama Contributions', tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
   { key: 'savings',          tab: 'money', module: 'savings',       icon: 'save-outline',          label: 'Savings',             tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
   { key: 'savings-shareout', tab: 'money', module: 'savings_shareout', icon: 'exit-outline',      label: 'Share-Out',           tier: 2, shell: 'chama', gate: canManageSavingsShareout, areaColor: AREA_COLORS.money },
-  { key: 'loans',            tab: 'money', module: 'loans',         icon: 'hand-left-outline',     label: 'Loans',               tier: 1, areaColor: AREA_COLORS.money },
-  { key: 'payouts',          tab: 'money', module: 'payouts',       icon: 'swap-horizontal-outline',label: 'Payouts',            tier: 1, areaColor: AREA_COLORS.money },
+  { key: 'loans',            tab: 'money', module: 'loans',         icon: 'hand-left-outline',     label: { chama: 'Loans', burial: 'Emergency Loans' }, tier: 1, areaColor: AREA_COLORS.money },
+  { key: 'payouts',          tab: 'money', module: 'payouts',       icon: 'swap-horizontal-outline',label: 'Payouts',              tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
   { key: 'withdrawals',      tab: 'money', module: 'withdrawals',   icon: 'arrow-down-circle-outline', label: 'Withdrawals',      tier: 1, areaColor: AREA_COLORS.money },
   { key: 'mgr',              tab: 'money', module: 'mgr',           icon: 'refresh-outline',       label: 'Merry-Go-Round',      tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
-  { key: 'statements',       tab: 'money', module: 'finance_core',  icon: 'document-text-outline', label: 'Statements',          tier: 1, areaColor: AREA_COLORS.money },
+  { key: 'statements',       tab: 'money', module: 'finance_core',  icon: 'document-text-outline', label: 'Statements',          tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
+  { key: 'fines',            tab: 'money', module: 'fines',         icon: 'alert-circle-outline',  label: 'Fines',               tier: 1, shell: 'chama', areaColor: AREA_COLORS.money },
+  { key: 'transactions',     tab: 'money', module: 'finance_core',  icon: 'swap-horizontal-outline', label: 'Transactions',      tier: 2, shell: 'chama', areaColor: AREA_COLORS.money },
+  { key: 'ledger',           tab: 'money', module: 'finance_core',  icon: 'book-outline',          label: 'Ledger',              tier: 2, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'record-contribution', tab: 'money', module: 'contributions', icon: 'create-outline',   label: 'Record payment',      tier: 2, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'finance-reports',  tab: 'chama', module: 'finance_core',  icon: 'stats-chart-outline',   label: 'Financial statements', tier: 3, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'audit-log',        tab: 'chama', module: null,            icon: 'git-commit-outline',    label: 'Audit Log',           tier: 3, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.operations },
+  { key: 'bank-accounts',    tab: 'money', module: 'finance_core',  icon: 'business-outline',      label: 'Bank Accounts',       tier: 2, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'reconciliation',    tab: 'money', module: 'finance_core',  icon: 'git-compare-outline',   label: 'Reconciliation',      tier: 3, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'adjustments',       tab: 'money', module: 'finance_core',  icon: 'options-outline',       label: 'Adjustments',         tier: 3, shell: 'chama', gate: canViewFullBooks, areaColor: AREA_COLORS.money },
+  { key: 'shareout-policy',   tab: 'money', module: 'savings_shareout', icon: 'settings-outline',  label: 'Share-Out Policy',    tier: 3, shell: 'chama', gate: canManageSavingsShareout, areaColor: AREA_COLORS.money },
   { key: 'welfare-cover',    tab: 'money', module: 'burial_welfare',icon: 'heart-outline',         label: 'Welfare & Cover',     tier: 1, shell: 'burial', areaColor: AREA_COLORS.burial },
   { key: 'burial-cases',     tab: 'money', module: 'burial_welfare',icon: 'medical-outline',       label: 'Burial Cases',        tier: 1, shell: 'burial', areaColor: AREA_COLORS.burial },
+  { key: 'burial-command',   tab: 'chama', module: 'burial_welfare',icon: 'pulse-outline',         label: 'Command Centre',      tier: 2, shell: 'burial', gate: canViewCommandCenter, areaColor: AREA_COLORS.burial },
 
   // ── CHAMA tab ─────────────────────────────────────────────────────────
   // People
@@ -70,7 +85,8 @@ export const MOBILE_NAV_REGISTRY: MobileNavItem[] = [
   // Burial-specific
   { key: 'beneficiaries',    tab: 'chama', module: 'burial_welfare',icon: 'people-circle-outline', label: 'Beneficiaries',       tier: 1, shell: 'burial', areaColor: AREA_COLORS.burial },
   { key: 'member-statement', tab: 'chama', module: 'burial_welfare',icon: 'document-outline',      label: 'Member Statement',    tier: 1, shell: 'burial', areaColor: AREA_COLORS.burial },
-  { key: 'burial-setup',     tab: 'chama', module: 'burial_welfare',icon: 'settings-outline',      label: 'Setup Wizard',        tier: 2, shell: 'burial', role: ['chairperson', 'treasurer'], areaColor: AREA_COLORS.settings },
+  { key: 'legacy-imports',   tab: 'chama', module: 'burial_welfare',icon: 'cloud-upload-outline',  label: 'Legacy Imports',      tier: 2, shell: 'burial', areaColor: AREA_COLORS.burial },
+  { key: 'burial-setup',     tab: 'chama', module: 'burial_welfare',icon: 'settings-outline',      label: 'Setup Wizard',        tier: 2, shell: 'burial', gate: canManageBurialChamaSetup, areaColor: AREA_COLORS.settings },
 
   // ── INBOX tab ─────────────────────────────────────────────────────────
   { key: 'chat',             tab: 'inbox', module: 'chat',          icon: 'chatbubbles-outline',   label: 'Chat',                tier: 1, areaColor: AREA_COLORS.operations },
@@ -104,6 +120,9 @@ export const MOBILE_NAV_REGISTRY: MobileNavItem[] = [
   { key: 'biz-inventory',   tab: 'chama', module: null, icon: 'cube-outline',           label: 'Inventory',           tier: 1, shell: 'business', areaColor: AREA_COLORS.operations },
   { key: 'biz-customers',   tab: 'chama', module: null, icon: 'people-outline',         label: 'Customers',           tier: 1, shell: 'business', areaColor: AREA_COLORS.people },
   { key: 'biz-suppliers',   tab: 'chama', module: null, icon: 'briefcase-outline',      label: 'Suppliers',           tier: 1, shell: 'business', areaColor: AREA_COLORS.people },
+  { key: 'biz-kitchen',     tab: 'chama', module: null, icon: 'restaurant-outline',     label: 'Kitchen',              tier: 2, shell: 'business', areaColor: AREA_COLORS.operations },
+  { key: 'biz-rentals',     tab: 'chama', module: null, icon: 'home-outline',           label: 'Rentals',              tier: 2, shell: 'business', areaColor: AREA_COLORS.operations },
+  { key: 'biz-staff',       tab: 'chama', module: null, icon: 'id-card-outline',        label: 'Staff',                tier: 2, shell: 'business', areaColor: AREA_COLORS.people },
 
   // ── ME tab ────────────────────────────────────────────────────────────
   { key: 'profile',          tab: 'me',    module: null,            icon: 'person-outline',        label: 'Profile',             tier: 1, areaColor: AREA_COLORS.settings },

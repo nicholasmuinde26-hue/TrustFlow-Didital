@@ -1,0 +1,4 @@
+{
+  "_comment": "Mobile API calls allowed to have no backend route. Keys are 'METHOD /path-with-*' exactly as printed by checkApiContract.mjs; values are the reason. Keep empty unless a call is deliberately client-side or pending a backend mount.",
+  "_example": "GET /workspaces/*/billing -> 'billing endpoints not yet mounted; screen is web-only'"
+}

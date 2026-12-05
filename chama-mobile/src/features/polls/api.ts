@@ -20,4 +20,26 @@ export const pollsApi = {
   castVote: async (workspaceId: string, pollId: string, optionId: string) => {
     return unwrap<any>(await api.post(`/workspaces/${workspaceId}/polls/${pollId}/votes`, { optionId }));
   },
+  createPoll: async (workspaceId: string, data: {
+    title: string;
+    description?: string;
+    pollType?: string;
+    options?: string[];
+    closesAt?: string;
+    publish?: boolean;
+    anonymous?: boolean;
+    eligibility?: string;
+    category?: string;
+  }) => {
+    return unwrap<any>(await api.post(`/workspaces/${workspaceId}/polls`, data));
+  },
+  publishPoll: async (workspaceId: string, pollId: string) => {
+    return unwrap<any>(await api.put(`/workspaces/${workspaceId}/polls/${pollId}/publish`));
+  },
+  closePoll: async (workspaceId: string, pollId: string) => {
+    return unwrap<any>(await api.put(`/workspaces/${workspaceId}/polls/${pollId}/close`));
+  },
+  cancelPoll: async (workspaceId: string, pollId: string) => {
+    return unwrap<any>(await api.delete(`/workspaces/${workspaceId}/polls/${pollId}`));
+  },
 };

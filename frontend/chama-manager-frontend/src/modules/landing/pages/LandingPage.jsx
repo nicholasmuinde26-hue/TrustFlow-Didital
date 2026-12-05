@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 
 import BrandMark from "@/shared/components/layout/BrandMark";
+import VeriCircleLogo from "@/shared/components/layout/VeriCircleLogo";
 import chamaApi from "@/modules/chama/api/chama.api";
 import HeroSlider from "../components/HeroSlider";
 import Magnetic from "../components/Magnetic";
@@ -71,7 +72,7 @@ const WORKSPACES = [
     title: "Collections that follow up on their own",
     text: "Set the obligation once. Members get reminders, pay by M-Pesa, and every payment is matched to the right member and month.",
     points: ["Fixed, minimum or member-chosen amounts", "Grace periods & fines", "Month-by-month member view"],
-    tone: "sky",
+    tone: "lime",
   },
   {
     icon: Store,
@@ -79,7 +80,7 @@ const WORKSPACES = [
     title: "The business behind the money",
     text: "Point of sale, inventory, suppliers, customers, expenses and a public storefront - with the books kept separate from chama funds.",
     points: ["POS with receipts, refunds & shifts", "Retail, restaurant, service & rentals", "Marketplace storefront"],
-    tone: "violet",
+    tone: "amber",
   },
 ];
 
@@ -131,48 +132,92 @@ const STEPS = [
   { icon: CheckCircle2, title: "Run it transparently", text: "Collect, lend, pay out and report - with every step on the record." },
 ];
 
+/* Honest counts - these are the real sizes of the feature sets listed
+   on this page, not marketing numbers. */
+const STATS = [
+  { value: CHAMA_FEATURES.length, suffix: "", label: "chama features" },
+  { value: BOOKS.length, suffix: "", label: "finance features" },
+  { value: BUSINESS.length, suffix: "", label: "business features" },
+  { value: TRUST.length, suffix: "", label: "trust & governance controls" },
+];
+
+const FAQS = [
+  {
+    q: "Do we have to be a chama to use VeriCircle?",
+    a: "No. Chamas, contribution groups and businesses each get their own workspace with only the tools that fit. A contribution group gets collections and reminders; a business gets POS, inventory and a storefront; a chama gets the full leadership suite.",
+  },
+  {
+    q: "How do members pay their contributions?",
+    a: "Members pay by M-Pesa STK push straight from the app. Each payment is matched to the right member, plan and month automatically, then posted to the ledger - no screenshots or manual tallies.",
+  },
+  {
+    q: "Is our money safe with you?",
+    a: "Every shilling moves through a double-entry ledger with a tamper-evident audit chain. Sensitive officer actions sit behind a separate PIN, large changes need approval, and every member can pull their own statement. Workspaces are also reviewed before they go live.",
+  },
+  {
+    q: "How do we get started?",
+    a: "Create an account, request your workspace and tell us about your group. Once verified, invite members with a link or join code - they join with one tap.",
+  },
+  {
+    q: "Does it work on phones?",
+    a: "Yes. VeriCircle runs in any modern browser on phone or desktop, and members can pay contributions by M-Pesa from their own phones without installing anything.",
+  },
+  {
+    q: "What does it cost?",
+    a: "Each verified workspace picks a plan that fits its size. Plans and pricing live inside the workspace billing page, so you only pay for the tools your group actually uses.",
+  },
+];
+
+/* Indices that span two columns in the 4-col chama-features grid, so
+   each row still tiles perfectly (2+1+1 per row). */
+const BENTO_WIDE = new Set([0, 4, 8, 9]);
+
+/* Logo palette: deep forest / brand green / emerald / lime, with a
+   single warm amber accent. Everything else stays in the green family. */
+const SIGNATURE_GRADIENT = "linear-gradient(135deg,#0A7A1E,#12B50A,#7EE81A)";
+
 const TONES = {
   emerald: {
-    chip: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-    icon: "bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-lg shadow-emerald-500/30",
+    chip: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+    icon: "bg-gradient-to-br from-emerald-500 to-green-700 text-white shadow-lg shadow-emerald-600/30",
     tick: "text-emerald-600",
     glow: "bg-emerald-400/30",
-    g: "linear-gradient(135deg,#34d399,#38bdf8)",
+    g: SIGNATURE_GRADIENT,
   },
-  sky: {
-    chip: "bg-sky-50 text-sky-700 ring-sky-200",
-    icon: "bg-gradient-to-br from-sky-400 to-blue-600 text-white shadow-lg shadow-sky-500/30",
-    tick: "text-sky-600",
-    glow: "bg-sky-400/30",
-    g: "linear-gradient(135deg,#38bdf8,#818cf8)",
+  lime: {
+    chip: "bg-lime-50 text-lime-800 ring-lime-200",
+    icon: "bg-gradient-to-br from-lime-400 to-green-600 text-white shadow-lg shadow-green-500/30",
+    tick: "text-green-600",
+    glow: "bg-lime-400/30",
+    g: "linear-gradient(135deg,#65A30D,#84CC16,#BEF264)",
   },
-  violet: {
-    chip: "bg-violet-50 text-violet-700 ring-violet-200",
-    icon: "bg-gradient-to-br from-violet-400 to-fuchsia-600 text-white shadow-lg shadow-violet-500/30",
-    tick: "text-violet-600",
-    glow: "bg-fuchsia-400/30",
-    g: "linear-gradient(135deg,#a78bfa,#f472b6)",
+  amber: {
+    chip: "bg-amber-50 text-amber-800 ring-amber-200",
+    icon: "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30",
+    tick: "text-amber-600",
+    glow: "bg-amber-400/30",
+    g: "linear-gradient(135deg,#B45309,#F59E0B,#FBBF24)",
   },
 };
 
 /* rotating accent set for icon tiles, spotlights and hover borders */
 const ACCENTS = [
-  { tile: "from-emerald-400 to-teal-500", shadow: "shadow-emerald-500/30", spot: "rgba(52,211,153,0.16)", glow: "rgba(52,211,153,0.55)", g: "linear-gradient(135deg,#34d399,#38bdf8)" },
-  { tile: "from-sky-400 to-blue-500", shadow: "shadow-sky-500/30", spot: "rgba(56,189,248,0.16)", glow: "rgba(56,189,248,0.55)", g: "linear-gradient(135deg,#38bdf8,#818cf8)" },
-  { tile: "from-amber-300 to-orange-500", shadow: "shadow-amber-500/30", spot: "rgba(251,191,36,0.16)", glow: "rgba(251,191,36,0.5)", g: "linear-gradient(135deg,#fbbf24,#f472b6)" },
-  { tile: "from-pink-400 to-rose-500", shadow: "shadow-pink-500/30", spot: "rgba(244,114,182,0.16)", glow: "rgba(244,114,182,0.5)", g: "linear-gradient(135deg,#f472b6,#a78bfa)" },
-  { tile: "from-violet-400 to-purple-500", shadow: "shadow-violet-500/30", spot: "rgba(167,139,250,0.16)", glow: "rgba(167,139,250,0.55)", g: "linear-gradient(135deg,#a78bfa,#38bdf8)" },
-  { tile: "from-teal-300 to-cyan-500", shadow: "shadow-teal-500/30", spot: "rgba(45,212,191,0.16)", glow: "rgba(45,212,191,0.55)", g: "linear-gradient(135deg,#2dd4bf,#34d399)" },
+  { tile: "from-emerald-500 to-green-700", shadow: "shadow-emerald-600/30", spot: "rgba(16,185,129,0.16)", glow: "rgba(126,232,26,0.4)", g: SIGNATURE_GRADIENT },
+  { tile: "from-lime-500 to-green-600", shadow: "shadow-lime-600/30", spot: "rgba(132,204,22,0.16)", glow: "rgba(163,230,53,0.45)", g: "linear-gradient(135deg,#65A30D,#84CC16,#BEF264)" },
+  { tile: "from-green-600 to-emerald-800", shadow: "shadow-green-700/30", spot: "rgba(22,163,74,0.18)", glow: "rgba(74,222,128,0.4)", g: "linear-gradient(135deg,#04331F,#0A7A1E,#12B50A)" },
+  { tile: "from-teal-500 to-emerald-700", shadow: "shadow-teal-600/30", spot: "rgba(20,184,166,0.16)", glow: "rgba(45,212,191,0.4)", g: "linear-gradient(135deg,#0F766E,#0D9488,#2DD4BF)" },
+  { tile: "from-green-500 to-lime-600", shadow: "shadow-green-600/30", spot: "rgba(34,197,94,0.16)", glow: "rgba(132,204,22,0.45)", g: "linear-gradient(135deg,#12B50A,#4ADE80,#7EE81A)" },
+  { tile: "from-amber-500 to-orange-600", shadow: "shadow-amber-600/30", spot: "rgba(245,158,11,0.16)", glow: "rgba(251,191,36,0.45)", g: "linear-gradient(135deg,#B45309,#F59E0B,#FBBF24)" },
 ];
 
-const DOTS = ["bg-emerald-500", "bg-sky-500", "bg-amber-400", "bg-pink-500", "bg-violet-500"];
+const DOTS = ["bg-emerald-500", "bg-green-500", "bg-lime-500", "bg-teal-500", "bg-amber-400"];
 const CHAIN = [["#1", "9f3a…c1"], ["#2", "b72e…04"], ["#3", "5d1c…ae"], ["#4", "e08b…77"]];
 const CTA_PARTICLES = Array.from({ length: 12 }, (_, i) => ({
   left: (i * 41 + 7) % 100,
   size: 3 + (i % 3) * 2,
   delay: (i * 0.7) % 7,
   duration: 8 + (i % 4) * 1.8,
-  color: ["#6ee0b6", "#7dd3fc", "#fcd34d"][i % 3],
+  color: ["#7EE81A", "#6EE0B6", "#F5B700", "#34D399"][i % 4],
 }));
 
 /* ============================================================
@@ -250,14 +295,7 @@ const MARQUEE = [
 
 function Wordmark({ dark = false }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <BrandMark size={36} title="" />
-      <span
-        className={`text-[1.15rem] font-black tracking-tight ${dark ? "text-white" : "text-slate-950"}`}
-      >
-        Chama<span className="text-emerald-500">Manager</span>
-      </span>
-    </span>
+    <VeriCircleLogo height={72} onDark={dark} />
   );
 }
 
@@ -313,10 +351,10 @@ function LedgerMock() {
   return (
     <div ref={ref} className="relative">
       <div className="lp-orb -right-10 -top-10 h-64 w-64" style={{ "--c": "#34d399", "--o": 0.35 }} aria-hidden />
-      <div className="lp-orb -bottom-12 -left-10 h-56 w-56" style={{ "--c": "#38bdf8", "--o": 0.3 }} aria-hidden />
+      <div className="lp-orb -bottom-12 -left-10 h-56 w-56" style={{ "--c": "#84CC16", "--o": 0.3 }} aria-hidden />
 
       <div className="relative overflow-hidden rounded-3xl lp-glass border border-white/70 bg-white/60 shadow-2xl shadow-emerald-900/10">
-        <div className="h-1 bg-gradient-to-r from-emerald-400 via-sky-400 to-violet-400" />
+        <div className="h-1 bg-gradient-to-r from-emerald-500 via-green-400 to-lime-400" />
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Ledger</p>
@@ -376,6 +414,94 @@ function LedgerMock() {
   );
 }
 
+/* Stats band - counts up the real feature-set sizes when scrolled into view. */
+function StatItem({ value, suffix, label, active }) {
+  const n = useCountUp(value, active, 1400);
+  return (
+    <div className="text-center">
+      <p className="text-4xl font-black tracking-tight text-[#04331F] sm:text-5xl">
+        {n}
+        {suffix}
+      </p>
+      <p className="mt-1 text-sm font-semibold text-[#4B5F55]">{label}</p>
+    </div>
+  );
+}
+
+function StatsStrip() {
+  const [ref, seen] = useInView(0.3);
+  return (
+    <section ref={ref} className="border-y border-emerald-900/5 bg-[#F7FBF6]" aria-label="What's included">
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-8 px-5 py-12 sm:px-8 lg:grid-cols-4">
+        {STATS.map((s) => (
+          <Reveal key={s.label} variant="pop">
+            <StatItem {...s} active={seen} />
+          </Reveal>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* FAQ accordion - grid-rows trick keeps it animatable without measuring height. */
+function FaqSection() {
+  const [open, setOpen] = useState(-1);
+  return (
+    <section className="relative overflow-hidden lp-sheet bg-[#F7FBF6] pt-24 pb-32 sm:pt-32 sm:pb-40">
+      <div className="lp-dots" aria-hidden />
+      <div className="lp-orb -right-40 top-10 h-[30rem] w-[30rem]" style={{ "--c": "#84CC16", "--o": 0.25 }} aria-hidden />
+      <div className="relative mx-auto max-w-3xl px-5 sm:px-8">
+        <Reveal>
+          <SectionHead
+            center
+            eyebrow="Questions"
+            title="Asked before you ask."
+            highlight="before you ask."
+            text="The things groups usually want to know before moving their money onto a new platform."
+          />
+        </Reveal>
+        <div className="mt-12 space-y-3">
+          {FAQS.map(({ q, a }, i) => {
+            const isOpen = open === i;
+            return (
+              <Reveal key={q} variant="up" delay={i * 60}>
+                <div
+                  className={`overflow-hidden rounded-2xl border bg-white/60 backdrop-blur transition-colors ${
+                    isOpen ? "border-emerald-300 shadow-lg shadow-emerald-900/5" : "border-emerald-900/10"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpen(isOpen ? -1 : i)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+                  >
+                    <span className="font-bold text-[#0B1F16]">{q}</span>
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-300 ${
+                        isOpen ? "rotate-45 bg-[#0FA81A] text-white" : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
+                        <path d="M7 1v12M1 7h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    </span>
+                  </button>
+                  <div className={`grid transition-all duration-300 ease-out ${isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}>
+                    <div className="overflow-hidden">
+                      <p className="px-5 pb-5 text-sm leading-relaxed text-[#4B5F55]">{a}</p>
+                    </div>
+                  </div>
+                </div>
+              </Reveal>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /* ============================================================
    PAGE
 ============================================================ */
@@ -424,23 +550,32 @@ export default function LandingPage() {
       {/* ===================== HEADER ===================== */}
       <header
         className={`lp-header-in sticky top-0 z-40 border-b backdrop-blur-xl transition-all duration-300 ${
-          scrolled ? "border-white/10 bg-obsidian/95 shadow-lg shadow-black/20" : "border-transparent bg-obsidian/70"
+          scrolled ? "border-emerald-950/10 bg-white/92 shadow-sm shadow-emerald-950/5" : "border-emerald-950/5 bg-[#F7FBF6]/85"
         }`}
       >
         {/* scroll progress */}
         <div
-          className="absolute bottom-0 left-0 h-[2px] origin-left bg-gradient-to-r from-mint to-sky-300"
+          className="absolute bottom-0 left-0 h-[2px] origin-left bg-gradient-to-r from-[#0A7A1E] to-[#7EE81A]"
           style={{ width: `${progress * 100}%` }}
           aria-hidden
         />
 
         <div
           className={`mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 transition-all duration-300 sm:px-8 ${
-            scrolled ? "h-14" : "h-16"
+            scrolled ? "h-[4.25rem]" : "h-20"
           }`}
         >
-          <Link to="/" aria-label="ChamaManager home" className="transition hover:opacity-90">
-            <Wordmark dark />
+          <Link
+            to="/"
+            aria-label="VeriCircle home"
+            className="group inline-flex origin-left items-center transition-transform duration-300 ease-out hover:scale-[1.08]"
+          >
+            <img
+              src="/vericircle-logo-lockup.png"
+              alt="VeriCircle"
+              style={{ height: scrolled ? 46 : 58, width: "auto", display: "block" }}
+              className="transition-all duration-300 group-hover:drop-shadow-sm"
+            />
           </Link>
 
           <nav className="hidden items-center gap-8 md:flex" aria-label="Sections">
@@ -448,7 +583,7 @@ export default function LandingPage() {
               <a
                 key={item.href}
                 href={item.href}
-                className="lp-link text-sm font-medium text-mist-muted! transition-colors hover:text-white!"
+                className="lp-link text-sm font-semibold text-slate-600! transition-colors hover:text-[#04331F]!"
               >
                 {item.label}
               </a>
@@ -458,20 +593,20 @@ export default function LandingPage() {
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               to="/chamas/join"
-              className="hidden rounded-full border border-mint/40 px-3.5 py-2 text-sm font-bold text-mint transition hover:border-mint hover:bg-mint/10 sm:inline-flex"
+              className="hidden rounded-full border border-emerald-700/25 bg-emerald-500/8 px-3.5 py-2 text-sm font-bold text-[#0A7A1E]! transition hover:border-emerald-700/50 hover:bg-emerald-500/15 sm:inline-flex"
             >
               View chamas
             </Link>
             <Link
               to="/login"
-              className="hidden rounded-full px-3 py-2 text-sm font-semibold text-mist! transition-colors hover:text-white! sm:inline-flex"
+              className="hidden rounded-full px-3 py-2 text-sm font-semibold text-slate-700! transition-colors hover:text-[#04331F]! sm:inline-flex"
             >
               Log in
             </Link>
             <Magnetic strength={0.4}>
             <Link
               to="/register"
-              className="rounded-full bg-mint px-4 py-2 text-sm font-bold text-obsidian! transition hover:-translate-y-0.5 hover:bg-mint-hover hover:shadow-lg hover:shadow-mint/25 sm:px-5"
+              className="rounded-full bg-[#0A7A1E] px-4 py-2 text-sm font-bold text-white! shadow-sm shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-[#086318] hover:shadow-lg hover:shadow-emerald-700/25 sm:px-5"
             >
               Sign up
             </Link>
@@ -481,7 +616,7 @@ export default function LandingPage() {
               onClick={() => setMenuOpen((v) => !v)}
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               aria-expanded={menuOpen}
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-mist transition hover:bg-white/10 md:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-700 transition hover:bg-emerald-950/5 md:hidden"
             >
               {menuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
@@ -502,7 +637,7 @@ export default function LandingPage() {
                     key={item.href}
                     to={item.href}
                     onClick={() => setMenuOpen(false)}
-                    className="rounded-xl px-3 py-3 text-base font-semibold text-mist! hover:bg-white/5"
+                    className="rounded-xl px-3 py-3 text-base font-semibold text-slate-800! hover:bg-emerald-50"
                   >
                     {item.label}
                   </Link>
@@ -511,7 +646,7 @@ export default function LandingPage() {
                     key={item.href}
                     href={item.href}
                     onClick={() => setMenuOpen(false)}
-                    className="rounded-xl px-3 py-3 text-base font-semibold text-mist! hover:bg-white/5"
+                    className="rounded-xl px-3 py-3 text-base font-semibold text-slate-800! hover:bg-emerald-50"
                   >
                     {item.label}
                   </a>
@@ -527,7 +662,7 @@ export default function LandingPage() {
         <HeroSlider />
 
         {/* ===================== MARQUEE ===================== */}
-        <div className="space-y-3 border-b border-emerald-900/5 bg-[#e9f3ee] pb-7 pt-6">
+        <div className="space-y-3 border-b border-emerald-900/5 bg-[#EAF6E8] pb-7 pt-6">
           {[false, true].map((rev) => {
             const items = rev ? [...MARQUEE].reverse() : MARQUEE;
             return (
@@ -549,10 +684,13 @@ export default function LandingPage() {
           })}
         </div>
 
+        {/* ===================== STATS ===================== */}
+        <StatsStrip />
+
         {/* ===================== PLATFORM ===================== */}
-        <section id="platform" className="relative scroll-mt-16 overflow-hidden bg-[#e9f3ee] pb-32 pt-14 sm:pb-40 sm:pt-20">
+        <section id="platform" className="relative scroll-mt-16 overflow-hidden bg-[#EAF6E8] pb-32 pt-14 sm:pb-40 sm:pt-20">
           <div className="lp-dots" aria-hidden />
-          <div className="lp-orb -right-40 top-10 h-[34rem] w-[34rem]" style={{ "--c": "#7dd3fc", "--o": 0.35 }} aria-hidden />
+          <div className="lp-orb -right-40 top-10 h-[34rem] w-[34rem]" style={{ "--c": "#6EE0B6", "--o": 0.35 }} aria-hidden />
           <div className="lp-orb -left-40 bottom-0 h-[30rem] w-[30rem]" style={{ "--c": "#6ee0b6", "--o": 0.4 }} aria-hidden />
           <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
             <Reveal>
@@ -564,11 +702,11 @@ export default function LandingPage() {
               />
             </Reveal>
 
-            <div className="mt-12 grid gap-6 lg:grid-cols-3">
+            <div className="mt-12 grid gap-6 lg:grid-cols-5">
               {WORKSPACES.map(({ icon: Icon, tag, title, text, points, tone }, i) => {
                 const t = TONES[tone];
                 return (
-                  <Reveal key={tag} variant="popup" delay={i * 130}>
+                  <Reveal key={tag} variant="popup" delay={i * 130} className={i === 0 ? "lg:col-span-3" : "lg:col-span-2"}>
                     <article
                       style={{ "--g": t.g }}
                       className="lp-gborder group relative flex h-full flex-col overflow-hidden rounded-3xl lp-glass border border-white bg-white/40 p-7 shadow-lg shadow-emerald-900/5 transition-all duration-300 hover:-translate-y-2 hover:shadow-2xl hover:shadow-emerald-900/15"
@@ -596,23 +734,40 @@ export default function LandingPage() {
                   </Reveal>
                 );
               })}
+
+              {/* bento filler: a quiet nudge to get started */}
+              <Reveal variant="popup" delay={390} className="lg:col-span-3">
+                <Link
+                  to="/register"
+                  className="group relative flex h-full min-h-[180px] flex-col justify-between overflow-hidden rounded-3xl p-7 text-white transition-all duration-300 hover:-translate-y-2"
+                  style={{ background: SIGNATURE_GRADIENT }}
+                >
+                  <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/15 blur-3xl transition-transform duration-500 group-hover:scale-125" aria-hidden />
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/70">Not sure which fits?</p>
+                    <h3 className="mt-2 text-xl font-black tracking-tight">Tell us about your group - we'll point you to the right workspace.</h3>
+                  </div>
+                  <span className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-bold backdrop-blur transition group-hover:bg-white/25">
+                    Create your account <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
+                  </span>
+                </Link>
+              </Reveal>
             </div>
           </div>
         </section>
 
-        {/* ===================== CHAMAS (dark) ===================== */}
-        <section id="chamas" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-obsidian">
-          <div className="lp-dots-dark" aria-hidden />
-          <div className="lp-orb -left-48 -top-24 h-[36rem] w-[36rem]" style={{ "--c": "#34d399", "--o": 0.28 }} aria-hidden />
-          <div className="lp-orb -bottom-40 -right-40 h-[34rem] w-[34rem]" style={{ "--c": "#8b5cf6", "--o": 0.26 }} aria-hidden />
+        {/* ===================== CHAMAS ===================== */}
+        <section id="chamas" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-[#F7FBF6]">
+          <div className="lp-dots" aria-hidden />
+          <div className="lp-orb -left-48 -top-24 h-[36rem] w-[36rem]" style={{ "--c": "#6EE0B6", "--o": 0.28 }} aria-hidden />
+          <div className="lp-orb -bottom-40 -right-40 h-[34rem] w-[34rem]" style={{ "--c": "#84CC16", "--o": 0.2 }} aria-hidden />
           <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
             <Reveal>
               <SectionHead
-                dark
                 eyebrow="For chamas"
                 title="Everything a chama actually does, in one place."
                 highlight="in one place."
-                text="From the first contribution to the annual share-out, ChamaManager follows the way Kenyan chamas really run - including merry-go-rounds, welfare and officials."
+                text="From the first contribution to the annual share-out, VeriCircle follows the way Kenyan chamas really run - including merry-go-rounds, welfare and officials."
               />
             </Reveal>
 
@@ -620,64 +775,64 @@ export default function LandingPage() {
               {CHAMA_FEATURES.map(({ icon: Icon, title, text }, i) => {
                 const a = ACCENTS[i % ACCENTS.length];
                 return (
-                  <Reveal key={title} variant="pop" delay={(i % 4) * 90}>
+                  <Reveal key={title} variant="pop" delay={(i % 4) * 90} className={BENTO_WIDE.has(i) ? "xl:col-span-2" : ""}>
                     <SpotCard
                       spot={a.spot}
                       g={a.g}
                       glow={a.glow}
-                      className="lp-glass-dark group h-full rounded-2xl border border-white/10 p-5 transition-all duration-300 hover:-translate-y-1.5"
+                      className="lp-glass group h-full rounded-2xl border border-emerald-900/10 bg-white/80 p-5 shadow-sm shadow-emerald-950/5 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-emerald-900/10"
                     >
                       <span
                         className={`flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg transition-all duration-300 group-hover:-rotate-6 group-hover:scale-110 ${a.tile} ${a.shadow}`}
                       >
                         <Icon size={19} />
                       </span>
-                      <h3 className="mt-4 font-black text-white">{title}</h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-slate-300">{text}</p>
+                      <h3 className="mt-4 font-black text-slate-950">{title}</h3>
+                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{text}</p>
                     </SpotCard>
                   </Reveal>
                 );
               })}
             </div>
 
-            <div className="mt-20 border-t border-white/10 pt-12">
+            <div className="mt-20 border-t border-emerald-900/10 pt-12">
               <div className="flex flex-wrap items-end justify-between gap-5">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-mint">Open to the public</p>
-                  <h3 className="mt-2 text-2xl font-black text-white sm:text-3xl">Explore chama profiles</h3>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-300">See groups that have chosen to publish a profile. You can learn about each chama before creating an account.</p>
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#0A7A1E]">Open to the public</p>
+                  <h3 className="mt-2 text-2xl font-black text-slate-950 sm:text-3xl">Explore chama profiles</h3>
+                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">See groups that have chosen to publish a profile. You can learn about each chama before creating an account.</p>
                 </div>
-                <Link to="/chamas/join" className="inline-flex items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-sm font-bold text-white transition hover:border-mint hover:text-mint">Browse chamas <ArrowRight size={16} /></Link>
+                <Link to="/chamas/join" className="inline-flex items-center gap-2 rounded-full border border-emerald-900/15 bg-white px-4 py-2 text-sm font-bold text-[#04331F]! shadow-sm transition hover:border-emerald-700/40 hover:bg-emerald-50">Browse chamas <ArrowRight size={16} /></Link>
               </div>
               {publicChamasLoading ? (
-                <p className="mt-7 text-sm text-slate-400">Loading public profiles…</p>
+                <p className="mt-7 text-sm text-slate-500">Loading public profiles…</p>
               ) : publicChamas.length ? (
                 <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {publicChamas.map((chama) => (
-                    <Link key={chama.id} to={`/chama-profile/${chama.id}`} className="group rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:-translate-y-1 hover:border-mint/50 hover:bg-white/10">
+                    <Link key={chama.id} to={`/chama-profile/${chama.id}`} className="group rounded-2xl border border-emerald-900/10 bg-white/85 p-5 shadow-sm transition hover:-translate-y-1 hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-900/10">
                       <div className="flex items-center gap-3">
-                        {chama.logo_url ? <img src={chama.logo_url} alt="" className="h-12 w-12 rounded-xl bg-white object-cover" /> : <span className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-400/15 text-mint"><Users size={21} /></span>}
+                        {chama.logo_url ? <img src={chama.logo_url} alt="" className="h-12 w-12 rounded-xl bg-white object-cover ring-1 ring-slate-200" /> : <span className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-50 text-[#0A7A1E]"><Users size={21} /></span>}
                         <div className="min-w-0">
-                          <h4 className="truncate font-bold text-white group-hover:text-mint">{chama.name}</h4>
-                          <p className="truncate text-xs text-slate-400">{[chama.location, `${chama.member_count} members`].filter(Boolean).join(" · ")}</p>
+                          <h4 className="truncate font-bold text-slate-950 group-hover:text-[#0A7A1E]">{chama.name}</h4>
+                          <p className="truncate text-xs text-slate-500">{[chama.location, `${chama.member_count} members`].filter(Boolean).join(" · ")}</p>
                         </div>
                       </div>
-                      {(chama.tagline || chama.purpose) && <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-slate-300">{chama.tagline || chama.purpose}</p>}
-                      <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-mint">View public profile <ArrowRight size={13} /></span>
+                      {(chama.tagline || chama.purpose) && <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-slate-600">{chama.tagline || chama.purpose}</p>}
+                      <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#0A7A1E]">View public profile <ArrowRight size={13} /></span>
                     </Link>
                   ))}
                 </div>
               ) : (
-                <div className="mt-7 rounded-2xl border border-dashed border-white/15 px-5 py-7 text-sm text-slate-400">No public chama profiles are published yet. Groups can publish theirs from their leadership settings.</div>
+                <div className="mt-7 rounded-2xl border border-dashed border-emerald-900/15 bg-white/60 px-5 py-7 text-sm text-slate-500">No public chama profiles are published yet. Groups can publish theirs from their leadership settings.</div>
               )}
             </div>
           </div>
         </section>
 
         {/* ===================== BOOKS ===================== */}
-        <section id="books" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-[#e9f3ee]">
+        <section id="books" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-[#EAF6E8]">
           <div className="lp-dots" aria-hidden />
-          <div className="lp-orb -left-32 top-0 h-[28rem] w-[28rem]" style={{ "--c": "#fcd34d", "--o": 0.28 }} aria-hidden />
+          <div className="lp-orb -left-32 top-0 h-[28rem] w-[28rem]" style={{ "--c": "#F5B700", "--o": 0.25 }} aria-hidden />
           <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-5 sm:px-8 lg:grid-cols-2">
             <Reveal variant="left">
               <SectionHead
@@ -709,10 +864,10 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== BUSINESS ===================== */}
-        <section id="business" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-white">
+        <section id="business" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-[#F7FBF6]">
           <div className="lp-dots" aria-hidden />
-          <div className="lp-orb -right-40 -top-20 h-[32rem] w-[32rem]" style={{ "--c": "#c4b5fd", "--o": 0.4 }} aria-hidden />
-          <div className="lp-orb -bottom-40 -left-32 h-[28rem] w-[28rem]" style={{ "--c": "#f9a8d4", "--o": 0.3 }} aria-hidden />
+          <div className="lp-orb -right-40 -top-20 h-[32rem] w-[32rem]" style={{ "--c": "#84CC16", "--o": 0.3 }} aria-hidden />
+          <div className="lp-orb -bottom-40 -left-32 h-[28rem] w-[28rem]" style={{ "--c": "#F5B700", "--o": 0.22 }} aria-hidden />
           <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
             <Reveal>
               <SectionHead
@@ -726,10 +881,10 @@ export default function LandingPage() {
               {BUSINESS.map(({ icon: Icon, title, text }, i) => (
                 <Reveal key={title} variant={i % 2 ? "right" : "left"} delay={(i % 3) * 100}>
                   <div
-                    style={{ "--g": "linear-gradient(135deg,#a78bfa,#f472b6)" }}
-                    className="lp-gborder group relative flex h-full items-start gap-4 rounded-2xl lp-glass border border-slate-200 bg-white/50 p-5 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-violet-900/10"
+                    style={{ "--g": "linear-gradient(135deg,#B45309,#F59E0B,#FBBF24)" }}
+                    className="lp-gborder group relative flex h-full items-start gap-4 rounded-2xl lp-glass border border-slate-200 bg-white/50 p-5 shadow-sm transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-amber-900/10"
                   >
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-400 to-fuchsia-500 text-white shadow-lg shadow-violet-500/30 transition-all duration-300 group-hover:rotate-6 group-hover:scale-110">
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30 transition-all duration-300 group-hover:rotate-6 group-hover:scale-110">
                       <Icon size={20} />
                     </span>
                     <div>
@@ -738,7 +893,7 @@ export default function LandingPage() {
                     </div>
                     <ArrowRight
                       size={16}
-                      className="absolute right-4 top-4 -translate-x-2 text-violet-500 opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100"
+                      className="absolute right-4 top-4 -translate-x-2 text-amber-500 opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100"
                     />
                   </div>
                 </Reveal>
@@ -747,19 +902,18 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* ===================== TRUST (dark) ===================== */}
-        <section id="trust" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-obsidian">
-          <div className="lp-dots-dark" aria-hidden />
-          <div className="lp-orb -right-32 -top-32 h-[34rem] w-[34rem]" style={{ "--c": "#6ee0b6", "--o": 0.3 }} aria-hidden />
-          <div className="lp-orb -bottom-40 -left-32 h-[30rem] w-[30rem]" style={{ "--c": "#38bdf8", "--o": 0.22 }} aria-hidden />
+        {/* ===================== TRUST ===================== */}
+        <section id="trust" className="relative scroll-mt-16 overflow-hidden lp-sheet pt-24 pb-32 sm:pt-32 sm:pb-40 bg-white">
+          <div className="lp-dots" aria-hidden />
+          <div className="lp-orb -right-32 -top-32 h-[34rem] w-[34rem]" style={{ "--c": "#6ee0b6", "--o": 0.24 }} aria-hidden />
+          <div className="lp-orb -bottom-40 -left-32 h-[30rem] w-[30rem]" style={{ "--c": "#84CC16", "--o": 0.18 }} aria-hidden />
           <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
             <Reveal>
               <SectionHead
-                dark
                 eyebrow="Trust & governance"
                 title="Built so nobody has to take anyone's word for it."
                 highlight="take anyone's word for it."
-                text="Most chama disputes start with money nobody can account for. ChamaManager makes every action visible, attributable and checkable."
+                text="Most chama disputes start with money nobody can account for. VeriCircle makes every action visible, attributable and checkable."
               />
             </Reveal>
 
@@ -769,16 +923,16 @@ export default function LandingPage() {
                 {CHAIN.map(([n, h], i) => (
                   <div key={n} className="flex shrink-0 items-center">
                     <div
-                      className="lp-pulse lp-glass-dark rounded-xl border border-mint/30 px-4 py-2.5 font-mono text-[11px]"
+                      className="lp-pulse lp-glass rounded-xl border border-emerald-200 bg-[#F7FBF6] px-4 py-2.5 font-mono text-[11px] shadow-sm"
                       style={{ animationDelay: `${i * 0.5}s` }}
                     >
-                      <p className="font-bold text-mint">BLOCK {n}</p>
-                      <p className="mt-0.5 text-slate-400">{h}</p>
+                      <p className="font-bold text-[#0A7A1E]">BLOCK {n}</p>
+                      <p className="mt-0.5 text-slate-600">{h}</p>
                     </div>
                     <div className="lp-flow w-8 sm:w-14" />
                   </div>
                 ))}
-                <span className="lp-glow inline-flex shrink-0 items-center gap-1.5 rounded-full bg-mint px-3.5 py-2 text-xs font-bold text-obsidian">
+                <span className="lp-glow-light inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#0A7A1E] to-[#12B50A] px-3.5 py-2 text-xs font-bold text-white shadow-sm">
                   <CheckCircle2 size={14} /> Chain verified
                 </span>
               </div>
@@ -793,13 +947,13 @@ export default function LandingPage() {
                       spot={a.spot}
                       g={a.g}
                       glow={a.glow}
-                      className="lp-glass-dark group h-full rounded-2xl border border-white/10 p-6 transition-all duration-300 hover:-translate-y-1.5"
+                      className="lp-glass group h-full rounded-2xl border border-emerald-900/10 bg-[#F7FBF6]/80 p-6 shadow-sm shadow-emerald-950/5 transition-all duration-300 hover:-translate-y-1.5 hover:shadow-xl hover:shadow-emerald-900/10"
                     >
                       <span className={`flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-lg transition-all duration-300 group-hover:rotate-6 group-hover:scale-110 ${a.tile} ${a.shadow}`}>
                         <Icon size={20} />
                       </span>
-                      <h3 className="mt-5 font-black text-white">{title}</h3>
-                      <p className="mt-2 text-sm leading-relaxed text-slate-300">{text}</p>
+                      <h3 className="mt-5 font-black text-slate-950">{title}</h3>
+                      <p className="mt-2 text-sm leading-relaxed text-slate-600">{text}</p>
                     </SpotCard>
                   </Reveal>
                 );
@@ -809,9 +963,9 @@ export default function LandingPage() {
         </section>
 
         {/* ===================== HOW IT WORKS ===================== */}
-        <section className="relative overflow-hidden lp-sheet bg-[#e9f3ee] pt-24 pb-32 sm:pt-32 sm:pb-40">
+        <section className="relative overflow-hidden lp-sheet bg-[#EAF6E8] pt-24 pb-32 sm:pt-32 sm:pb-40">
           <div className="lp-dots" aria-hidden />
-          <div className="lp-orb left-1/2 top-0 h-[30rem] w-[30rem] -translate-x-1/2" style={{ "--c": "#7dd3fc", "--o": 0.3 }} aria-hidden />
+          <div className="lp-orb left-1/2 top-0 h-[30rem] w-[30rem] -translate-x-1/2" style={{ "--c": "#6EE0B6", "--o": 0.3 }} aria-hidden />
           <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
             <Reveal>
               <SectionHead center eyebrow="Getting started" title="From sign-up to first contribution." highlight="first contribution." />
@@ -845,15 +999,18 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* ===================== FAQ ===================== */}
+        <FaqSection />
+
         {/* ===================== CTA ===================== */}
         <section className="relative overflow-hidden lp-sheet bg-white pt-24 pb-32 sm:pt-28 sm:pb-40">
           <div className="mx-auto max-w-5xl px-5 sm:px-8">
             <Reveal variant="pop">
-              <div className="relative overflow-hidden rounded-[2rem] bg-obsidian px-6 py-16 text-center shadow-2xl shadow-emerald-900/20 sm:px-14">
+              <div className="relative overflow-hidden rounded-[2rem] bg-[#03150D] px-6 py-16 text-center shadow-2xl shadow-emerald-900/20 sm:px-14">
                 <div className="lp-dots-dark" aria-hidden />
                 <div className="lp-orb -top-32 left-1/2 h-96 w-96 -translate-x-1/2" style={{ "--c": "#34d399", "--o": 0.45 }} aria-hidden />
-                <div className="lp-orb -bottom-32 -left-24 h-80 w-80" style={{ "--c": "#38bdf8", "--o": 0.3 }} aria-hidden />
-                <div className="lp-orb -bottom-24 -right-24 h-80 w-80" style={{ "--c": "#f472b6", "--o": 0.28 }} aria-hidden />
+                <div className="lp-orb -bottom-32 -left-24 h-80 w-80" style={{ "--c": "#84CC16", "--o": 0.3 }} aria-hidden />
+                <div className="lp-orb -bottom-24 -right-24 h-80 w-80" style={{ "--c": "#F5B700", "--o": 0.25 }} aria-hidden />
                 <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
                   {CTA_PARTICLES.map((p, i) => (
                     <span
@@ -873,7 +1030,7 @@ export default function LandingPage() {
                 </div>
                 <div className="relative">
                   <div className="lp-float mx-auto w-fit">
-                    <BrandMark size={56} title="" />
+                    <VeriCircleLogo height={210} onDark />
                   </div>
                   <h2 className="mx-auto mt-6 max-w-2xl text-3xl font-black leading-[1.1] tracking-tight text-white sm:text-5xl">
                     Bring your group into one{" "}
@@ -886,7 +1043,7 @@ export default function LandingPage() {
                     <Magnetic strength={0.4}>
                       <Link
                         to="/register"
-                        className="lp-glow lp-shine group inline-flex items-center gap-2 rounded-full bg-mint px-8 py-4 text-sm font-bold text-obsidian! transition hover:-translate-y-0.5 hover:bg-mint-hover"
+                        className="lp-glow lp-shine group inline-flex items-center gap-2 rounded-full bg-mint px-8 py-4 text-sm font-bold text-[#04331F]! transition hover:-translate-y-0.5 hover:bg-mint-hover"
                       >
                         Create your account
                         <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
@@ -917,7 +1074,7 @@ export default function LandingPage() {
       </main>
 
       {/* ===================== FOOTER ===================== */}
-      <footer className="lp-sheet relative overflow-hidden bg-obsidian">
+      <footer className="lp-sheet relative overflow-hidden bg-[#03150D]">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-mint/60 to-transparent" aria-hidden />
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 px-5 pb-10 pt-14 sm:flex-row sm:px-8">
           <Wordmark dark />
@@ -930,7 +1087,7 @@ export default function LandingPage() {
             <Link to="/login" className="lp-link transition-colors hover:text-white!">Log in</Link>
             <Link to="/register" className="lp-link transition-colors hover:text-white!">Sign up</Link>
           </nav>
-          <p className="text-xs text-slate-500">&copy; {new Date().getFullYear()} ChamaManager. Trust · Connect · Grow</p>
+          <p className="text-xs text-slate-500">&copy; {new Date().getFullYear()} VeriCircle. Trust · Connect · Grow</p>
         </div>
       </footer>
     </div>

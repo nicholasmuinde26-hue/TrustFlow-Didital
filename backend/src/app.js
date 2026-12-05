@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import env from "./config/env.js";
 import { globalLimiter } from "./middleware/rateLimit.middleware.js";
+import sanitizeRequest from "./middleware/sanitize.middleware.js";
 import { maintenanceGuard } from "./services/platformSettings.service.js";
 
 // ============================================================================
@@ -45,10 +46,11 @@ import { contributionGroupPlanRoutes } from "./modules/contributionPlan/index.js
 import { contributionPlanRoutes } from "./modules/contributionPlan/index.js";
 import { financialYearRoutes } from "./modules/contributionPlan/index.js";
 import { yearEndRoutes } from "./modules/yearEnd/index.js";
-import { contributionCalendarRoutes } from "./modules/contributionPlan/index.js";
+import { contributionCalendarRoutes, standingOrderRoutes } from "./modules/contributionPlan/index.js";
 import { billingRoutes } from "./modules/billing/index.js";
 import { billingAdminRoutes } from "./modules/billing/index.js";
 import { adminSupportRoutes } from "./modules/support/index.js";
+import { complianceRoutes } from "./modules/compliance/index.js";
 import { contributionPaymentRoutes, obligationDisputeRoutes } from "./modules/contributionPlan/index.js";
 import mpesaRoutes from "./payment/providers/mpesa/mpesa.routes.js";
 import { mpesaC2bRoutes } from "./modules/mpesaC2b/index.js";
@@ -216,6 +218,11 @@ app.use(
     })
 );
 
+// Strip MongoDB operator keys ($ne, $gt, dot-notation, __proto__) from
+// every request before it reaches a route — cheap insurance now that
+// there is no schema validation layer.
+app.use(sanitizeRequest);
+
 // ============================================================================
 // RATE LIMITING
 // ============================================================================
@@ -231,7 +238,7 @@ app.use(globalLimiter);
 app.get("/api/v1/health", (req, res) => {
     res.status(200).json({
         success: true,
-        message: "ChamaManager API is healthy",
+        message: "VeriCircle API is healthy",
         timestamp: new Date(),
     });
 });
@@ -265,6 +272,10 @@ app.use(
 // Platform revenue (Super Admin only) - mounted before the general admin router.
 app.use("/api/v1/admin/billing", billingAdminRoutes);
 
+// Kenya compliance console: AML transaction-monitoring alerts, SARs to
+// the FIU, and the ODPC data-breach register.
+app.use("/api/v1/admin/compliance", complianceRoutes);
+
 // Platform support console: billing help, payment review, user tools, notes and cases.
 app.use("/api/v1/admin/support", adminSupportRoutes);
 
@@ -285,7 +296,13 @@ app.use(
 // Personal Space — individual financial tracking (goals, entries,
 // obligations). User-owned records, isolated from all workspaces.
 import personalRoutes from "./modules/personal/personal.routes.js";
+import publicIouRoutes from "./modules/personal/publicIou.routes.js";
+import publicPersonalTrustRoutes from "./modules/personal/publicPersonalTrust.routes.js";
 app.use("/api/v1/personal", personalRoutes);
+
+// Person-level verification ladder (L0 phone → L4 ID). /me/verification.
+import verificationRoutes from "./modules/verification/verification.routes.js";
+app.use("/api/v1", verificationRoutes);
 
 // ============================================================================
 // WORKSPACE REQUESTS
@@ -324,6 +341,7 @@ app.use("/api/v1/chamas/:chamaId/compliance-obligations", assetComplianceRoutes)
 app.use("/api/v1/chamas/:chamaId/financial-years", financialYearRoutes);
 app.use("/api/v1/chamas/:chamaId/year-end", yearEndRoutes);
 app.use("/api/v1/chamas/:chamaId/contribution-calendar", contributionCalendarRoutes);
+app.use("/api/v1/chamas/:chamaId/standing-orders", standingOrderRoutes);
 app.use("/api/v1/chamas/:chamaId/billing", billingRoutes);
 
 // ============================================================================
@@ -505,6 +523,18 @@ app.use(
     financeRoutes
 );
 
+// ============================================================================
+// PRESENCE
+// ============================================================================
+//
+// GET  /workspaces/:workspaceId/presence        who's been seen recently
+// POST /workspaces/:workspaceId/presence/ping   "I'm here" heartbeat
+//
+// ============================================================================
+
+import presenceRoutes from "./modules/presence/presence.routes.js";
+app.use("/api/v1/workspaces", presenceRoutes);
+
 mountRegisteredModuleRoutes(app);
 
 // ============================================================================
@@ -596,6 +626,14 @@ app.use(
     publicTrustScoreRoutes
 );
 
+// Public IOU links — counterparty views/acknowledges/disputes a personal
+// debt record with no account. Token-gated + rate-limited.
+app.use("/api/v1/public/iou", publicIouRoutes);
+
+// Public personal trust score — solo user shares grade + components with a
+// prospective chama/lender. Token-gated + rate-limited.
+app.use("/api/v1/public/personal-trust", publicPersonalTrustRoutes);
+
 // ============================================================================
 // NOTIFICATIONS
 // ============================================================================
@@ -633,16 +671,20 @@ registerPaymentNotificationHandler();
 
 // ============================================================================
 // STATIC FRONTENDS — one domain hosts all three SPAs:
-//   /            → chama-manager-frontend
+//   /            → chama-manager-frontend (everything not claimed below)
+//   /retail|/rentals|/services|/food[/...] , /stores/*, /track,
+//   /marketplace/*, /businesses/* → marketplace-web
 //   /giving/     → giving-web
-//   /marketplace/→ marketplace-web
-// Each app's vite build uses a matching `base` and router `basename`.
-// Mounts only exist when the dist folder is present, so API-only or dev
-// deployments are unaffected.
+// Marketplace category slugs are the fixed hub set seeded in
+// marketplace.service.js — add new hub slugs to MARKETPLACE_PATH_RE if the
+// catalog grows. Each app's vite build uses a matching asset `base` and
+// router `basename`; mounts only exist when the dist folder is present.
 // ============================================================================
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(__dirname, "../..");
+
+const MARKETPLACE_PATH_RE = /^\/(retail|rentals|services|food|stores|businesses|track|marketplace)(\/|$)/;
 
 const staticApps = [
   { base: "/giving", dir: path.join(webRoot, "giving-web", "dist") },
@@ -666,7 +708,7 @@ app.use((req, res, next) => {
   const index =
     req.path === "/giving" || req.path.startsWith("/giving/")
       ? spaIndexes["/giving"]
-      : req.path === "/marketplace" || req.path.startsWith("/marketplace/")
+      : MARKETPLACE_PATH_RE.test(req.path)
         ? spaIndexes["/marketplace"]
         : spaIndexes["/"];
   if (!index) return next();

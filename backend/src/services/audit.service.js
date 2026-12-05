@@ -22,7 +22,13 @@ const AUDIT_SCOPE_TYPES = {
     'CHAMA',
 
   CONTRIBUTION_GROUP:
-    'CONTRIBUTION_GROUP'
+    'CONTRIBUTION_GROUP',
+
+  // Person-level events that belong to no single workspace —
+  // verification level changes, device binds/revokes, guardian consent.
+  // All USER-scoped entries share one chain (both scope ids are null).
+  USER:
+    'USER'
 
 };
 
@@ -459,6 +465,33 @@ export const createAuditLog = async ({
       contributionGroupId,
       'Contribution Group ID'
     );
+
+  }
+
+
+  // --------------------------------------
+  // USER SCOPE
+  // --------------------------------------
+
+  if (
+    normalizedScopeType ===
+    AUDIT_SCOPE_TYPES.USER
+  ) {
+
+    // Person-level scope carries no workspace ids — the subject is
+    // identified by actorUserId/resourceId on the entry itself.
+
+    if (
+      chamaId ||
+      contributionGroupId
+    ) {
+
+      throw new AppError(
+        'Chama ID and Contribution Group ID cannot be used with USER audit logs',
+        500
+      );
+
+    }
 
   }
 

@@ -5,6 +5,12 @@ import {
   adminDecideModuleChange,
   listChamasForModuleAdmin,
   adminConfigureWorkspaceModules,
+  listTemplates,
+  seedTemplates,
+  updateTemplate,
+  previewTemplateApply,
+  applyTemplateToWorkspaces,
+  rollbackTemplateApply,
 } from '../workspaces/index.js';
 
 export const createAdminStepUpController = async (req, res, next) => {
@@ -362,6 +368,57 @@ export const configureChamaFeaturesController = async (req, res, next) => {
       organizationType: req.body?.organizationType,
     });
     res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+// Workspace templates (per organization family+type starting module sets).
+export const listWorkspaceTemplatesController = async (req, res, next) => {
+  try { res.json({ success: true, data: await listTemplates() }); } catch (error) { next(error); }
+};
+export const seedWorkspaceTemplatesController = async (req, res, next) => {
+  try { res.json({ success: true, data: await seedTemplates({ adminUserId: req.user?._id }) }); } catch (error) { next(error); }
+};
+export const updateWorkspaceTemplateController = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await updateTemplate({
+      family: req.params.family,
+      type: req.params.type,
+      modules: req.body?.modules,
+      adminUser: req.user,
+    }) });
+  } catch (error) { next(error); }
+};
+export const previewWorkspaceTemplateApplyController = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await previewTemplateApply({
+      family: req.query.family || null,
+      type: req.query.type || null,
+      status: req.query.status || 'active',
+    }) });
+  } catch (error) { next(error); }
+};
+export const applyWorkspaceTemplateController = async (req, res, next) => {
+  try {
+    const data = await applyTemplateToWorkspaces({
+      family: req.body?.family || null,
+      type: req.body?.type || null,
+      status: req.body?.status || 'active',
+      allowRemovals: Boolean(req.body?.allowRemovals),
+      secondApproverId: req.body?.secondApproverId || null,
+      adminUser: req.user,
+      dryRun: req.body?.dryRun !== false, // dry-run is the default
+      batchSize: Math.min(Math.max(Number(req.body?.batchSize) || 10, 1), 50),
+    });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+};
+export const rollbackWorkspaceTemplateController = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await rollbackTemplateApply({
+      chamaId: req.body?.chamaId,
+      auditLogId: req.body?.auditLogId || null,
+      adminUser: req.user,
+    }) });
   } catch (error) { next(error); }
 };
 

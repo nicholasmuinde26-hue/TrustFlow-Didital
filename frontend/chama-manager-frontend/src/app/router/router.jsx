@@ -11,6 +11,7 @@ import AdminDashboardPage from "@/modules/admin/pages/AdminDashboardPage";
 import AdminRequestsPage from "@/modules/admin/pages/AdminRequestsPage";
 import AdminChamaKycPage from "@/modules/admin/pages/AdminChamaKycPage";
 import AdminDisputesPage from "@/modules/admin/pages/AdminDisputesPage";
+import AdminCompliancePage from "@/modules/admin/pages/AdminCompliancePage";
 import AdminSubAdminsPage from "@/modules/admin/pages/AdminSubAdminsPage";
 import AdminCreateEntityPage from "@/modules/admin/pages/AdminCreateEntityPage";
 import AdminDirectoryPage from "@/modules/admin/pages/AdminDirectoryPage";
@@ -35,6 +36,7 @@ import GovernanceLayout from "@/modules/leadership/layouts/GovernanceLayout";
 // ======================================================
 
 import LandingPage from "@/modules/landing/pages/LandingPage";
+import { TermsPage, PrivacyPage } from "@/modules/legal/pages/LegalPages";
 
 // ======================================================
 // Authentication
@@ -98,7 +100,7 @@ import PosPage from "@/modules/business/pages/PosPage";
 import KitchenPage from "@/modules/business/pages/KitchenPage";
 import BusinessMarketplacePage from "@/modules/business/pages/BusinessMarketplacePage";
 
-// Marketplace administration stays in ChamaManager; public browsing lives on the standalone shop.
+// Marketplace administration stays in VeriCircle; public browsing lives on the standalone shop.
 import MarketplaceAdminConsole from "@/modules/admin/pages/MarketplaceAdminConsole";
 import AdminRevenuePage from "@/modules/admin/pages/AdminRevenuePage";
 import AdminBroadcastPage from "@/modules/admin/pages/AdminBroadcastPage";
@@ -139,6 +141,8 @@ import ReportsPage from "@/modules/chama/pages/ReportsPage";
 import TrustTimelinePage from "@/modules/audit/pages/TrustTimelinePage";
 import TrustScorePage from "@/modules/trustScore/pages/TrustScorePage";
 import PublicTrustScorePage from "@/modules/trustScore/pages/PublicTrustScorePage";
+import PublicIouPage from "@/modules/personal/pages/PublicIouPage";
+import PublicPersonalTrustPage from "@/modules/personal/pages/PublicPersonalTrustPage";
 import DisputesPage from "@/modules/disputes/pages/DisputesPage";
 import OfficialAccountabilityPage from "@/modules/officials/pages/OfficialAccountabilityPage";
 import ChamaFinancePage from "@/modules/chama/pages/FinancePage";
@@ -164,6 +168,8 @@ import BurialCasesPage from "@/modules/burialChama/pages/BurialCasesPage";
 import MemberStatementPage from "@/modules/burialChama/pages/MemberStatementPage";
 import EquipmentHirePage from "@/modules/burialChama/pages/EquipmentHirePage";
 import FundraisingPage from "@/modules/burialChama/pages/FundraisingPage";
+import LegacyImportsPage from "@/modules/burialChama/pages/LegacyImportsPage";
+import BurialReportsPage from "@/modules/burialChama/pages/BurialReportsPage";
 
 // ======================================================
 // Contribution Groups
@@ -226,6 +232,17 @@ const router = createBrowserRouter([
     path: "/",
     element: <LandingPage />,
   },
+
+  // Public legal pages — linked from the mobile app's Settings screen and
+  // required by the Play Store / App Store listings.
+  {
+    path: "/terms",
+    element: <TermsPage />,
+  },
+  {
+    path: "/privacy",
+    element: <PrivacyPage />,
+  },
   {
     path: "/auth/giving-handoff",
     element: <main className="min-h-screen grid place-items-center"><p>Securing your sign-in and opening your workspace…</p></main>,
@@ -247,6 +264,14 @@ const router = createBrowserRouter([
     element: <PublicTrustScorePage />,
   },
   { path: "/chama-profile/:chamaId", element: <PublicChamaProfilePage /> },
+
+  // Public personal IOU link (e.g. /iou/:token) — the counterparty opens
+  // this with no login to view, acknowledge or dispute the record.
+  { path: "/iou/:token", element: <PublicIouPage /> },
+
+  // Public personal trust score (e.g. /personal-trust/:token) — a solo
+  // user shares grade + components with a lender or prospective chama.
+  { path: "/personal-trust/:token", element: <PublicPersonalTrustPage /> },
 
   // Chama join-link landing page. Deliberately public (not wrapped in
   // ProtectedRoute or GuestRoute) — it must render for a visitor who
@@ -364,6 +389,10 @@ const router = createBrowserRouter([
               {
                 path: "disputes",
                 element: <AdminDisputesPage />,
+              },
+              {
+                path: "compliance",
+                element: <AdminCompliancePage />,
               },
               {
                 path: "sub-admins",
@@ -725,6 +754,30 @@ const router = createBrowserRouter([
             element: (
               <RequireModule module="fundraising">
                 <FundraisingPage />
+              </RequireModule>
+            ),
+          },
+          {
+            path: "legacy-imports",
+            element: (
+              <RequireModule module="burial_welfare">
+                <LegacyImportsPage />
+              </RequireModule>
+            ),
+          },
+          {
+            path: "legacy-imports/:batchId",
+            element: (
+              <RequireModule module="burial_welfare">
+                <LegacyImportsPage />
+              </RequireModule>
+            ),
+          },
+          {
+            path: "burial-reports",
+            element: (
+              <RequireModule module="burial_welfare">
+                <BurialReportsPage />
               </RequireModule>
             ),
           },

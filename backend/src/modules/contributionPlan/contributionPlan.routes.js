@@ -52,6 +52,11 @@ import {
 }
 from "../../middleware/chama.middleware.js";
 
+import {
+    requireModuleForPlan
+}
+from "../../middleware/module.middleware.js";
+
 
 
 
@@ -62,6 +67,16 @@ from "../../middleware/chama.middleware.js";
 
 const router =
     express.Router();
+
+
+// Every :planId route inherits the owning chama's module switches. The
+// collection routes (POST/GET "/") carry the owner in the body/query and
+// are filtered per-owner inside the service instead.
+router.use(
+    "/:planId",
+    protect,
+    requireModuleForPlan("contributions")
+);
 
 
 

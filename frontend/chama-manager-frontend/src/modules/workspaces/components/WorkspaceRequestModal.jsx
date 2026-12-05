@@ -430,7 +430,7 @@ export default function WorkspaceRequestModal({
                 Workspace Request Submitted
               </h3>
               <p className="mx-auto max-w-md text-xs text-slate-500 leading-relaxed dark:text-slate-400">
-                Your Chama Workspace Request has been submitted. ChamaManager administration will review the leadership and committee contacts and create your workspace once approved.
+                Your Chama Workspace Request has been submitted. VeriCircle administration will review the leadership and committee contacts and create your workspace once approved.
               </p>
             </div>
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-left dark:border-slate-800 dark:bg-slate-800/40 text-xs space-y-2">
@@ -471,13 +471,13 @@ export default function WorkspaceRequestModal({
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-3 py-1 text-[11px] font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
                 <ShieldCheck size={14} />
-                <span>ChamaManager Governance Provisioning</span>
+                <span>VeriCircle Governance Provisioning</span>
               </div>
               <h2 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
                 Request Workspace Creation
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Workspaces are reviewed and activated by ChamaManager platform administrators.
+                Workspaces are reviewed and activated by VeriCircle platform administrators.
               </p>
             </div>
             {/* Step Indicators (For Chama) */}

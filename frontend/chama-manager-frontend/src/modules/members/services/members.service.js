@@ -54,6 +54,13 @@ const membersService = {
     return data.data.member || data.data.membership;
   },
 
+  // Bulk onboarding: payload is { csv } or { members: [{name, phone}] }.
+  // Returns the backend's per-row report unchanged.
+  async bulkImport(type, workspaceId, payload) {
+    const { data } = await membersApi.bulkImport(type, workspaceId, payload);
+    return data.data;
+  },
+
   async updateStatus(type, workspaceId, memberId, status) {
     const { data } = await membersApi.updateStatus(type, workspaceId, memberId, status);
     return data.data.member || data.data.membership;

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Linking,
   Pressable,
   RefreshControl,
@@ -15,6 +16,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../src/auth/AuthContext';
 import { useWorkspace } from '../../../src/workspace/WorkspaceContext';
 import api, { unwrap } from '../../../src/api/client';
+import { membersApi } from '../../../src/features/members/api';
+import { toastApi } from '../../../src/components/DialogHost';
 import ScreenHeader from '../../../src/components/ScreenHeader';
 import ListItem from '../../../src/components/ListItem';
 import SectionHeader from '../../../src/components/SectionHeader';
@@ -26,7 +29,7 @@ import { ThemeTokens } from '../../../src/theme/tokens';
 
 export default function MemberDetailScreen() {
   const { t } = useI18n();
-  const { workspace } = useAuth();
+  const { workspace, user } = useAuth();
   const { type: workspaceType } = useWorkspace();
   const { id } = useLocalSearchParams<{ id: string }>();
   const workspaceId = workspace?._id || workspace?.id;
@@ -50,6 +53,46 @@ export default function MemberDetailScreen() {
   const memberPhone = member?.user_id?.phone || member?.phone || '';
   const memberRole = member?.role || t('memberFallback');
   const memberStatus = member?.status || 'active';
+
+  // ── Vouching (verification L2) — chamas only ─────────────────────────
+  const isChama = workspaceType !== 'contribution-group';
+  const subjectUserId = member?.user_id?._id || member?.user_id || member?.userId;
+  const isSelf = Boolean(user?._id) && String(subjectUserId) === String(user?._id);
+  const [vouchBusy, setVouchBusy] = useState(false);
+
+  const vouchesQuery = useQuery({
+    queryKey: ['member-attestations', workspaceId, memberId],
+    queryFn: () => membersApi.listAttestations(String(workspaceId), String(memberId)),
+    enabled: Boolean(workspaceId && memberId && isChama && member),
+    staleTime: 30_000,
+  });
+  const vouches: any[] = Array.isArray(vouchesQuery.data) ? vouchesQuery.data : [];
+  const liveVouches = vouches.filter((v) => v.live);
+  const myVouch = vouches.find((v) => v.live && String(v.attesterUserId) === String(user?._id));
+
+  const handleVouch = async () => {
+    setVouchBusy(true);
+    try {
+      const res: any = await membersApi.attest(String(workspaceId), String(memberId));
+      const label = res?.subjectLevelLabel;
+      toastApi.success(label ? `Vouched — ${label} in this group` : 'Vouched for this member');
+      vouchesQuery.refetch();
+    } catch (e: any) {
+      toastApi.error(e?.response?.data?.message || e?.message || 'Could not vouch');
+    } finally {
+      setVouchBusy(false);
+    }
+  };
+
+  const handleRevokeVouch = async (attestationId: string) => {
+    try {
+      await membersApi.revokeAttestation(String(workspaceId), attestationId);
+      toastApi.success('Vouch revoked');
+      vouchesQuery.refetch();
+    } catch (e: any) {
+      toastApi.error(e?.response?.data?.message || e?.message || 'Could not revoke');
+    }
+  };
 
   const handleCall = async () => {
     try {
@@ -153,6 +196,60 @@ export default function MemberDetailScreen() {
               </View>
             </Card>
 
+            {/* Vouches — verification L2 */}
+            {isChama && memberStatus !== 'removed' && (
+              <>
+                <SectionHeader label={t('vouchesTitle')} />
+                <Card style={styles.vouchCard}>
+                  <Text style={styles.vouchDesc}>
+                    {liveVouches.length === 0
+                      ? t('vouchesEmpty')
+                      : `${liveVouches.length} · ${t('vouchesCount', { n: liveVouches.length })}`}
+                  </Text>
+                  {!isSelf && memberStatus === 'active' && !myVouch && (
+                    <Pressable
+                      style={styles.vouchBtn}
+                      onPress={handleVouch}
+                      disabled={vouchBusy}
+                      accessibilityRole="button"
+                    >
+                      {vouchBusy
+                        ? <ActivityIndicator size="small" color="#fff" />
+                        : <Ionicons name="ribbon-outline" size={16} color="#fff" />}
+                      <Text style={styles.vouchBtnText}>{vouchBusy ? t('vouchBusy') : t('vouchCta')}</Text>
+                    </Pressable>
+                  )}
+                  {!isSelf && memberStatus === 'active' && myVouch && (
+                    <Pressable style={styles.vouchRevoke} onPress={() => handleRevokeVouch(myVouch._id)}>
+                      <Text style={styles.vouchRevokeText}>{t('vouchRevokeMine')}</Text>
+                    </Pressable>
+                  )}
+                  {vouchesQuery.isLoading ? (
+                    <ActivityIndicator size="small" color={colors.muted} style={{ marginTop: 10 }} />
+                  ) : vouches.length > 0 ? (
+                    <View style={styles.vouchList}>
+                      {vouches.map((v) => (
+                        <View key={v._id} style={styles.vouchRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.vouchName}>
+                              {v.attesterName}
+                              {String(v.attesterUserId) === String(user?._id) ? ' (you)' : ''}
+                            </Text>
+                            <Text style={styles.vouchMeta}>
+                              {v.attesterRole || 'member'}{v.source === 'kyc_migration' ? ` · ${t('vouchFromKyc')}` : ''}
+                            </Text>
+                          </View>
+                          <Text style={[styles.vouchState, v.live ? styles.vouchLive : styles.vouchRevoked]}>
+                            {v.live ? t('vouchLive') : t('vouchRevoked')}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </Card>
+              </>
+            )}
+
             {/* Contribution Summary */}
             <SectionHeader label={t('svcContributions')} />
             <Card style={styles.summaryCard}>
@@ -231,6 +328,22 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     gap: 16,
     paddingBottom: 24,
   },
+  vouchCard: { padding: 14, gap: 10 },
+  vouchDesc: { fontSize: 12, color: c.muted, lineHeight: 17 },
+  vouchBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    backgroundColor: colors.green, borderRadius: 12, paddingVertical: 10,
+  },
+  vouchBtnText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  vouchRevoke: { alignItems: 'center', paddingVertical: 8 },
+  vouchRevokeText: { color: c.muted, fontSize: 12, fontWeight: '700' },
+  vouchList: { marginTop: 4, borderTopWidth: 1, borderTopColor: c.line },
+  vouchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  vouchName: { fontSize: 13, fontWeight: '800', color: c.ink },
+  vouchMeta: { fontSize: 11, color: c.muted, marginTop: 2, textTransform: 'capitalize' },
+  vouchState: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase' },
+  vouchLive: { color: colors.green },
+  vouchRevoked: { color: c.muted },
   profileCard: {
     alignItems: 'center',
     paddingVertical: 24,

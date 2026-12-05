@@ -79,8 +79,8 @@ const FAQS: FAQItem[] = [
     category: 'security',
     qEn: 'How do approvals work for withdrawals?',
     qSw: 'Idhini za kutoa pesa hufanyaje kazi?',
-    aEn: 'ChamaManager enforces multi-signature governance. A withdrawal or payout requires 2 or more elected officials (e.g. Chairperson and Treasurer) to independently approve with their PIN before funds disburse.',
-    aSw: 'ChamaManager hutumia usimamizi wa saini nyingi. Kutoa pesa kunahitaji maafisa 2 au zaidi waliochaguliwa (mfano Mwenyekiti na Mweka Hazina) kuidhinisha kwa siri kwa PIN zao kabla ya kutoa fedha.',
+    aEn: 'VeriCircle enforces multi-signature governance. A withdrawal or payout requires 2 or more elected officials (e.g. Chairperson and Treasurer) to independently approve with their PIN before funds disburse.',
+    aSw: 'VeriCircle hutumia usimamizi wa saini nyingi. Kutoa pesa kunahitaji maafisa 2 au zaidi waliochaguliwa (mfano Mwenyekiti na Mweka Hazina) kuidhinisha kwa siri kwa PIN zao kabla ya kutoa fedha.',
   },
   {
     id: 'switch-chama',

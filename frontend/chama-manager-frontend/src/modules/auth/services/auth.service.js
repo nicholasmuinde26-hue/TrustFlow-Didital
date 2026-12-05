@@ -16,6 +16,22 @@ const clearAuthTokens = () => {
   localStorage.removeItem("refreshToken");
 };
 
+// Stable per-browser device id for the verification ladder (L1 trusted
+// device). Random UUID persisted in localStorage — opaque to the server,
+// which only uses it to count bound devices.
+const getWebDeviceId = () => {
+  try {
+    let id = localStorage.getItem("vc_device_id");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("vc_device_id", id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+};
+
 const authService = {
   // Step 1: Login with Phone & Password (Triggers SMS OTP)
   async login(credentials) {
@@ -31,7 +47,11 @@ const authService = {
 
   // Step 2: Finalize Auth by Verifying 6-Digit OTP (Saves Tokens & Returns User)
   async verifyOtp(payload) {
-    const { data } = await authApi.verifyOtp(payload);
+    const { data } = await authApi.verifyOtp({
+      ...payload,
+      deviceId: payload.deviceId || getWebDeviceId(),
+      devicePlatform: payload.devicePlatform || "web",
+    });
     const result = data.data || data;
 
     if (result?.accessToken) {
@@ -82,6 +102,12 @@ const authService = {
     const { data } = await authApi.updateProfile(payload);
     const result = data.data || data;
     return result.user || result;
+  },
+
+  // Phone-first sign-up step 2: name + birth year + intent
+  async completeProfile(payload) {
+    const { data } = await authApi.completeProfile(payload);
+    return data.data || data;
   },
 
   // Client-side token clearing

@@ -6,8 +6,15 @@ export type Beneficiary = {
   last_name?: string;
   other_names?: string;
   relationship?: string;
+  custom_relationship?: string;
+  date_of_birth?: string;
+  gender?: string;
+  phone?: string;
+  residence?: string;
   eligibility_status?: string;
-  membership_id?: string;
+  membership_id?: string | {
+    user_id?: { first_name?: string; last_name?: string; phone_number?: string } | string;
+  };
 };
 
 export type HouseholdMember = {
@@ -32,8 +39,14 @@ export type BurialCaseType =
   | 'dependant_death';
 
 export type CreateBurialCasePayload = {
+  // Idempotency key for offline-queue replays — backend returns the
+  // original case when a report with the same key already exists.
+  client_report_id?: string;
   case_type: BurialCaseType;
+  // Officials reporting on a member's behalf send the member's membership id.
+  member?: { membership_id: string };
   deceased: {
+    beneficiary_id?: string;
     first_name: string;
     last_name: string;
     relationship_to_member: string;
@@ -159,11 +172,45 @@ export type LegacyImportBatchDetail = {
 
 const base = '/burial-chama';
 
+export type NextOfKinContact = {
+  _id?: string;
+  full_name: string;
+  relationship: string;
+  phone: string;
+  national_id_last4?: string;
+  share_percentage: number;
+  is_primary?: boolean;
+};
+
+export type NextOfKinContactInput = {
+  full_name: string;
+  relationship: string;
+  phone: string;
+  national_id: string;
+  share_percentage: number;
+};
+
 export const burialApi = {
   beneficiaries: async (workspaceId: string) => {
     const res = unwrap<any>(await api.get(`${base}/chama/${workspaceId}/beneficiaries`));
     const raw = res?.beneficiaries || res?.data?.beneficiaries || (Array.isArray(res) ? res : []);
     return (Array.isArray(raw) ? raw : []) as Beneficiary[];
+  },
+
+  myBeneficiaries: async (membershipId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/membership/${membershipId}/beneficiaries`));
+    const raw = res?.data || res;
+    return (Array.isArray(raw) ? raw : []) as Beneficiary[];
+  },
+
+  addBeneficiary: async (membershipId: string, payload: Record<string, any>) => {
+    const res = unwrap<any>(await api.post(`${base}/membership/${membershipId}/beneficiaries`, payload));
+    return (res?.data || res) as Beneficiary;
+  },
+
+  verifyBeneficiary: async (beneficiaryId: string, action: 'confirm' | 'reject') => {
+    const res = unwrap<any>(await api.put(`${base}/beneficiaries/${beneficiaryId}/verification`, { action }));
+    return (res?.data || res) as Beneficiary;
   },
 
   households: async (workspaceId: string) => {
@@ -178,6 +225,20 @@ export const burialApi = {
   myCoverage: async (workspaceId: string) => {
     const res = unwrap<any>(await api.get(`${base}/chama/${workspaceId}/coverage/me`));
     return (res?.coverage || res || res?.data) as MyCoverage;
+  },
+
+  nextOfKin: async (membershipId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/membership/${membershipId}/next-of-kin`));
+    const raw = res?.data || res || [];
+    return (Array.isArray(raw) ? raw : []) as NextOfKinContact[];
+  },
+
+  // Replace semantics: the full contact set is submitted at once and shares
+  // must total 100%. national_id is required per contact — the API only
+  // returns the last4, so edits re-collect the full ID.
+  replaceNextOfKin: async (membershipId: string, contacts: NextOfKinContactInput[]) => {
+    const res = unwrap<any>(await api.put(`${base}/membership/${membershipId}/next-of-kin`, { contacts }));
+    return (res?.data || res) as NextOfKinContact[];
   },
 
   arrearsAgeing: async (workspaceId: string) => {
@@ -229,6 +290,14 @@ export const burialApi = {
   completeLegacyImportBatch: async (batchId: string) => {
     const res = unwrap<any>(await api.post(`${base}/legacy-imports/${batchId}/complete`));
     return (res?.data || res) as LegacyImportBatch;
+  },
+
+  listCases: async (workspaceId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/chama/${workspaceId}/cases`));
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.cases)) return res.cases;
+    if (Array.isArray(res?.data)) return res.data;
+    return [];
   },
 
   getCase: async (caseId: string) => {
@@ -295,6 +364,12 @@ export const burialApi = {
   },
   returnEquipment: async (bookingId: string, notes?: string) => {
     const res = unwrap<any>(await api.post(`${base}/equipment-bookings/${bookingId}/return`, { notes }));
+    return (res?.data || res) as any;
+  },
+
+  // Command centre — aggregated officials dashboard (one call)
+  commandCentre: async (workspaceId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/chama/${workspaceId}/command-centre`));
     return (res?.data || res) as any;
   },
 

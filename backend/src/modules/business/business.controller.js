@@ -118,6 +118,25 @@ export const getBusinessAccounts = async (request, response, next) => {
   catch (error) { sendError(error, response, next); }
 };
 
+export const createBusinessAccount = async (request, response, next) => {
+  try { response.status(201).json({ success: true, data: await businessService.createBusinessAccount(request.params.businessId, request.user, request.body) }); }
+  catch (error) { sendError(error, response, next); }
+};
+
+const REPORT_TYPES = ["sales", "expenses", "profit-loss"];
+
+export const getBusinessReport = async (request, response, next) => {
+  try {
+    const { type } = request.params;
+    if (!REPORT_TYPES.includes(type)) {
+      return response.status(400).json({ success: false, message: `Unknown report type. Expected one of: ${REPORT_TYPES.join(", ")}` });
+    }
+    const { date_from, date_to } = request.query;
+    const data = await businessService.getBusinessReport(request.params.businessId, request.user, type, { dateFrom: date_from, dateTo: date_to });
+    response.json({ success: true, data });
+  } catch (error) { sendError(error, response, next); }
+};
+
 /**
  * ============================================================
  * INVENTORY & STOCK

@@ -25,8 +25,11 @@ import {
     withdrawProfitWalletController,
     getFinanceTrend,
     getFinanceAccounts,
+    getFinanceAccount,
     getFinanceTransactions,
+    getFinanceTransaction,
     getGeneralLedger,
+    getLedgerEntry,
     getGlBalanceStatus,
     getRecentPayments,
     getContributionsRegisterHandler,
@@ -51,13 +54,25 @@ import {
     getReconciliationSessionHandler,
     createReconciliationSessionHandler,
     addReconciliationLinesHandler,
+  importReconciliationStatementHandler,
     autoMatchReconciliationHandler,
     matchReconciliationLineHandler,
     unmatchReconciliationLineHandler,
     ignoreReconciliationLineHandler,
     raiseAdjustmentForLineHandler,
-    completeReconciliationSessionHandler
+    completeReconciliationSessionHandler,
+    listUnmatchedMpesaPaymentsHandler,
+    assignUnmatchedMpesaPaymentHandler
 } from "./finance.controller.js";
+
+import { validate } from "../../middleware/validate.middleware.js";
+import {
+    walletDepositSchema,
+    walletWithdrawalSchema,
+    walletPinSchema,
+    walletPinChangeSchema,
+    profitWalletWithdrawSchema,
+} from "../../middleware/validation.schemas.js";
 
 const router = express.Router();
 
@@ -78,6 +93,7 @@ router.get(
 router.post(
     "/:workspaceId/finance/wallet/profit/withdraw",
     requirePermission('finance.summary.view'),
+    validate({ body: profitWalletWithdrawSchema }),
     withdrawProfitWalletController
 );
 
@@ -107,15 +123,21 @@ router.get(
     requirePermission('finance.summary.view'),
     getMyWalletController
 );
-router.post("/:workspaceId/finance/wallet/deposit", requirePermission('finance.summary.view'), depositToMemberWalletController);
-router.post("/:workspaceId/finance/wallet/withdraw", requirePermission('finance.summary.view'), withdrawFromMemberWalletController);
-router.post("/:workspaceId/finance/wallet/pin", requirePermission('finance.summary.view'), setMemberWalletPinController);
-router.patch("/:workspaceId/finance/wallet/pin", requirePermission('finance.summary.view'), changeMemberWalletPinController);
+router.post("/:workspaceId/finance/wallet/deposit", requirePermission('finance.summary.view'), validate({ body: walletDepositSchema }), depositToMemberWalletController);
+router.post("/:workspaceId/finance/wallet/withdraw", requirePermission('finance.summary.view'), validate({ body: walletWithdrawalSchema }), withdrawFromMemberWalletController);
+router.post("/:workspaceId/finance/wallet/pin", requirePermission('finance.summary.view'), validate({ body: walletPinSchema }), setMemberWalletPinController);
+router.patch("/:workspaceId/finance/wallet/pin", requirePermission('finance.summary.view'), validate({ body: walletPinChangeSchema }), changeMemberWalletPinController);
 
 router.get(
     "/:workspaceId/finance/accounts",
     requirePermission('finance.accounts.view'),
     getFinanceAccounts
+);
+
+router.get(
+    "/:workspaceId/finance/accounts/:accountId",
+    requirePermission('finance.accounts.view'),
+    getFinanceAccount
 );
 
 router.get(
@@ -125,9 +147,21 @@ router.get(
 );
 
 router.get(
+    "/:workspaceId/finance/transactions/:transactionId",
+    requirePermission('finance.transactions.view'),
+    getFinanceTransaction
+);
+
+router.get(
     "/:workspaceId/finance/ledger",
     requirePermission('finance.transactions.view'),
     getGeneralLedger
+);
+
+router.get(
+    "/:workspaceId/finance/ledger/:entryId",
+    requirePermission('finance.transactions.view'),
+    getLedgerEntry
 );
 
 // GL balance check — is total debits == total credits for this workspace's
@@ -350,6 +384,14 @@ router.post(
     addReconciliationLinesHandler
 );
 
+// Bulk-load statement lines from a bank CSV export (Equity, KCB,
+// Co-operative Bank or a generic layout) instead of typing them in.
+router.post(
+    "/:workspaceId/finance/reconciliation/sessions/:sessionId/import",
+    requireChamaTreasurer,
+    importReconciliationStatementHandler
+);
+
 router.post(
     "/:workspaceId/finance/reconciliation/sessions/:sessionId/auto-match",
     requireChamaTreasurer,
@@ -384,6 +426,25 @@ router.post(
     "/:workspaceId/finance/reconciliation/sessions/:sessionId/complete",
     requireChamaTreasurer,
     completeReconciliationSessionHandler
+);
+
+// ============================================================
+// UNMATCHED MPESA PAYMENTS (C2B queue)
+// ============================================================
+// Payments that hit the Paybill with an account number we couldn't
+// parse. The treasurer sees only payments paid from phones belonging
+// to their own members and assigns them with a recorded reason.
+
+router.get(
+    "/:workspaceId/finance/unmatched-payments",
+    requireChamaTreasurerOrChairperson,
+    listUnmatchedMpesaPaymentsHandler
+);
+
+router.post(
+    "/:workspaceId/finance/unmatched-payments/:paymentId/assign",
+    requireChamaTreasurer,
+    assignUnmatchedMpesaPaymentHandler
 );
 
 export default router;

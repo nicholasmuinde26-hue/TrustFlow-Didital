@@ -17,6 +17,7 @@ import AppError from "../../utils/AppError.js";
 import { getHubSlugForBusinessCategory, isBusinessEligibleForHub } from "./marketplaceHubs.js";
 import { pushListingEditsToItem } from "./inventoryMarketplaceSync.service.js";
 import { getOwnedBusiness } from "../business/index.js";
+import { marketplaceEnabledForChamaId } from "./listingSuspension.service.js";
 import { DEFAULT_RENTAL_PROPERTIES } from "./defaultRentals.data.js";
 import { DEFAULT_RETAIL_STORES, DEFAULT_RETAIL_PRODUCTS } from "./defaultRetail.data.js";
 import { DEFAULT_FOOD_RESTAURANTS, DEFAULT_FOOD_MENU } from "./defaultFood.data.js";
@@ -604,6 +605,7 @@ export async function getCategoryStores(categorySlug = "retail") {
       category_slug: catSlug,
       moderation_status: "approved",
       visibility: "public",
+      suspended_by_module: { $ne: true },
     });
     candidates.push({ en, biz, count });
   }
@@ -1248,6 +1250,7 @@ export async function searchPublicListings({
     category_slug: targetCategory,
     moderation_status: "approved",
     visibility: "public",
+    suspended_by_module: { $ne: true },
     "rental_attributes.is_occupied": { $ne: true },
   };
 
@@ -1383,7 +1386,7 @@ export async function getPublicListingBySlug(categorySlug, slug) {
     await ensureDefaultServices();
   }
 
-  const query = { slug: slug.toLowerCase(), visibility: "public" };
+  const query = { slug: slug.toLowerCase(), visibility: "public", suspended_by_module: { $ne: true } };
   if (categorySlug && categorySlug !== "any") {
     query.category_slug = categorySlug.toLowerCase();
   }
@@ -1409,6 +1412,7 @@ export async function getPublicListingBySlug(categorySlug, slug) {
       category_slug: listing.category_slug,
       moderation_status: "approved",
       visibility: "public",
+      suspended_by_module: { $ne: true },
       business_id: { $nin: await Business.find({ marketplace_paused: true }).distinct("_id") },
       _id: { $ne: listing._id },
     })
@@ -1456,7 +1460,7 @@ export async function getPublicBusinessProfile(businessSlug) {
     } else if (matches.length > 1) {
       const counts = await Promise.all(
         matches.map((b) =>
-          MarketplaceListing.countDocuments({ business_id: b._id, moderation_status: "approved", visibility: "public" })
+          MarketplaceListing.countDocuments({ business_id: b._id, moderation_status: "approved", visibility: "public", suspended_by_module: { $ne: true } })
         )
       );
       businessId = matches[counts.indexOf(Math.max(...counts))]._id;
@@ -1468,7 +1472,7 @@ export async function getPublicBusinessProfile(businessSlug) {
   const [business, enrollments, listings] = await Promise.all([
     Business.findById(businessId).lean(),
     MarketplaceEnrollment.find({ business_id: businessId, status: "approved" }).lean(),
-    MarketplaceListing.find({ business_id: businessId, moderation_status: "approved", visibility: "public" }).sort({ is_featured: -1, createdAt: -1 }).lean(),
+    MarketplaceListing.find({ business_id: businessId, moderation_status: "approved", visibility: "public", suspended_by_module: { $ne: true } }).sort({ is_featured: -1, createdAt: -1 }).lean(),
   ]);
 
   if (business?.marketplace_paused) throw new AppError("This store is currently paused", 404);
@@ -1557,12 +1561,34 @@ export async function processMarketplaceCheckout(orderData, buyerUser = null) {
 
   const processedItems = [];
   const merchantMap = new Map(); // businessId -> { subtotal, delivery_fee, commission, net, name }
+  const purchasableCache = new Map(); // chamaId -> bool
   let calculatedSubtotal = 0;
+
+  // A listing is purchasable only while its owning chama keeps both
+  // `businesses` and `marketplace` enabled and the listing isn't flagged
+  // suspended_by_module. owner_chama_id is denormalized; listings written
+  // before the backfill fall back to one Business read.
+  const isPurchasableListing = async (listing) => {
+    if (listing.suspended_by_module) return false;
+    let chamaId = listing.owner_chama_id || null;
+    if (!chamaId) {
+      const biz = await Business.findById(listing.business_id)
+        .select("owner_chama_id owner_type owner_id")
+        .lean();
+      chamaId = biz?.owner_chama_id || (biz?.owner_type === "chama" ? biz.owner_id : null);
+    }
+    if (!chamaId) return true;
+    const key = String(chamaId);
+    if (!purchasableCache.has(key)) {
+      purchasableCache.set(key, await marketplaceEnabledForChamaId(chamaId));
+    }
+    return purchasableCache.get(key);
+  };
 
   for (const cartItem of orderData.items) {
     const listingId = cartItem.listing_id || cartItem.id;
     const listing = await MarketplaceListing.findById(listingId);
-    if (!listing || listing.moderation_status !== "approved") {
+    if (!listing || listing.moderation_status !== "approved" || !(await isPurchasableListing(listing))) {
       throw new AppError(`Item "${cartItem.name || 'Selected item'}" is no longer available`, 400);
     }
 

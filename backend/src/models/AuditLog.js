@@ -82,7 +82,9 @@ const auditLogSchema = new mongoose.Schema(
 
         'CHAMA',
 
-        'CONTRIBUTION_GROUP'
+        'CONTRIBUTION_GROUP',
+
+        'USER'
 
       ],
 
@@ -428,6 +430,31 @@ auditLogSchema.pre(
 
         throw new Error(
           'Chama ID cannot be set for CONTRIBUTION_GROUP audit logs'
+        );
+
+      }
+
+    }
+
+
+    // ======================================
+    // USER SCOPE
+    // ======================================
+
+    if (
+      this.scopeType === 'USER'
+    ) {
+
+      // Person-level scope: neither workspace id may be set — the
+      // subject travels in actorUserId/resourceId instead.
+
+      if (
+        this.chamaId ||
+        this.contributionGroupId
+      ) {
+
+        throw new Error(
+          'Workspace IDs cannot be set for USER audit logs'
         );
 
       }

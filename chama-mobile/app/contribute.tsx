@@ -6,7 +6,8 @@ import * as Haptics from '@/src/settings/haptics';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../src/auth/AuthContext';
 import api, { unwrap } from '../src/api/client';
-import { Card, formatKes, PrimaryButton, Screen, Title, themedSheet } from '../src/components/ui';
+import { Card, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { BalanceHero, SectionHeader, StatusPill } from '../src/components/kit';
 import { useI18n } from '../src/i18n/LanguageContext';
 import PaymentSheet, { type PaymentRequest } from '../src/features/payments/PaymentSheet';
 import { useMyOwed } from '../src/features/contributions/hooks';
@@ -175,21 +176,20 @@ export default function ContributeScreen() {
         }
       >
         <Text onPress={() => router.back()} style={styles.back}>‹  {t('backLabel')}</Text>
-        <Title eyebrow={t('eyebrowContribute')}>{t('makePayment')}</Title>
-        <Text style={styles.subheading}>{t('contributeSubheading')}</Text>
+        <Text style={styles.pageTitle}>{t('makePayment')}</Text>
+        <Text style={styles.pageSub}>{t('contributeSubheading')}</Text>
 
         {owed && outstandingTotal > 0 && (
-          <Card style={styles.summaryCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.summaryLabel}>{t('totalOutstanding')}</Text>
-              <Text style={styles.summaryAmount}>{formatKes(outstandingTotal)}</Text>
-            </View>
-            {dueNowTotal > 0 && (
-              <View style={styles.summaryBadge}>
-                <Text style={styles.summaryBadgeText}>{formatKes(dueNowTotal)} {t('dueNowBadge')}</Text>
+          <BalanceHero
+            label={t('totalOutstanding')}
+            right={dueNowTotal > 0 ? (
+              <View style={styles.dueBadge}>
+                <Text style={styles.dueBadgeText}>{formatKes(dueNowTotal)} {t('dueNowBadge')}</Text>
               </View>
-            )}
-          </Card>
+            ) : null}
+          >
+            <Text style={styles.heroAmount}>{formatKes(outstandingTotal)}</Text>
+          </BalanceHero>
         )}
 
         {loading ? (
@@ -203,7 +203,7 @@ export default function ContributeScreen() {
           <>
             {owedItems.length > 0 && (
               <>
-                <Text style={styles.section}>{t('whatsDue')}</Text>
+                <SectionHeader title={t('whatsDue')} />
                 {owedItems.map(({ bucket, item }) => {
                   const isSelected = selected?.kind === 'obligation' && selected.obligationId === item.obligation_id;
                   const overdue = bucket === 'overdue';
@@ -215,8 +215,8 @@ export default function ContributeScreen() {
                         <View style={{ flex: 1, gap: 3 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                             <Text style={styles.obligationName} numberOfLines={1}>{item.name}</Text>
-                            {overdue && <Text style={styles.flagOverdue}>{t('oweOverdue')}</Text>}
-                            {disputed && <Text style={styles.flagDisputed}>{t('oweDisputed')}</Text>}
+                            {overdue && <StatusPill label={t('oweOverdue')} tone="amber" />}
+                            {disputed && <StatusPill label={t('oweDisputed')} tone="red" />}
                           </View>
                           <Text style={styles.obligationSub} numberOfLines={1}>
                             {item.due_date ? `${t('dueDate', { date: formatDate(item.due_date) })} · ` : ''}
@@ -228,7 +228,7 @@ export default function ContributeScreen() {
                             </View>
                           )}
                         </View>
-                        <Text style={[styles.due, overdue && { color: '#d97706' }]}>{formatKes(item.outstanding)}</Text>
+                        <Text style={[styles.due, overdue && { color: '#9A4A0B' }]}>{formatKes(item.outstanding)}</Text>
                       </Card>
                     </Pressable>
                   );
@@ -238,7 +238,7 @@ export default function ContributeScreen() {
 
             {planTargets.length > 0 && (
               <>
-                <Text style={styles.section}>{t('otherContributions')}</Text>
+                <SectionHeader title={t('otherContributions')} />
                 {planTargets.map((target) => {
                   const isSelected = selected?.kind === 'plan' && selected.planId === target.planId;
                   return (
@@ -260,7 +260,7 @@ export default function ContributeScreen() {
 
         {owed?.recent_payments && owed.recent_payments.length > 0 && (
           <View style={styles.recentWrap}>
-            <Text style={styles.section}>{t('recentPayments')}</Text>
+            <SectionHeader title={t('recentPayments')} />
             <Card style={{ paddingVertical: 6 }}>
               {owed.recent_payments.slice(0, 4).map((p, idx) => (
                 <View key={`${p.obligation_id}-${idx}`} style={[styles.recentRow, idx > 0 && { borderTopWidth: 1, borderTopColor: '#eef2ef' }]}>
@@ -297,23 +297,28 @@ export default function ContributeScreen() {
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   screen: { paddingHorizontal: 16, paddingTop: 8 },
   content: { gap: 14, paddingBottom: 30 },
-  back: { color: c.green, fontSize: 16, fontWeight: '800', paddingVertical: 10 },
-  subheading: { color: c.muted, fontSize: 16, lineHeight: 22, marginTop: -7 },
-  summaryCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
-  summaryLabel: { color: c.muted, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  summaryAmount: { color: c.ink, fontSize: 26, fontWeight: '900', marginTop: 2 },
-  summaryBadge: { backgroundColor: '#fef3c7', borderRadius: 100, paddingVertical: 6, paddingHorizontal: 10 },
-  summaryBadgeText: { color: '#b45309', fontSize: 12, fontWeight: '800' },
+  back: { color: '#0F6B26', fontSize: 16, fontWeight: '800', paddingVertical: 10 },
+  pageTitle: { color: '#0A3F22', fontSize: 26, fontWeight: '800', letterSpacing: -0.4, lineHeight: 32 },
+  pageSub: { color: c.muted, fontSize: 14, lineHeight: 20, marginTop: -4 },
+  heroAmount: {
+    color: '#ffffff', fontSize: 30, fontWeight: '800', letterSpacing: 0.5,
+    marginTop: 4, fontVariant: ['tabular-nums'],
+  },
+  dueBadge: {
+    backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 12,
+    paddingVertical: 6, paddingHorizontal: 12,
+  },
+  dueBadgeText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   section: { color: c.muted, fontWeight: '900', letterSpacing: 1, fontSize: 12 },
-  obligation: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
-  selected: { borderColor: c.green, backgroundColor: '#f0f8f3' },
-  obligationName: { color: c.ink, fontWeight: '800', fontSize: 15, flexShrink: 1 },
-  obligationSub: { color: c.muted, fontSize: 12 },
-  flagOverdue: { color: '#d97706', fontSize: 10, fontWeight: '900', backgroundColor: '#fef3c7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
-  flagDisputed: { color: '#2563eb', fontSize: 10, fontWeight: '900', backgroundColor: '#dbeafe', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  obligation: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 20 },
+  selected: { borderColor: '#0F7A2A', backgroundColor: '#F3F9F4' },
+  obligationName: { color: '#0A3F22', fontWeight: '700', fontSize: 15, flexShrink: 1 },
+  obligationSub: { color: '#4F6455', fontSize: 12 },
+  flagOverdue: { color: '#9A4A0B', fontSize: 10, fontWeight: '900', backgroundColor: '#FDEBD3', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
+  flagDisputed: { color: '#A3330F', fontSize: 10, fontWeight: '900', backgroundColor: '#FBE3DC', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
   miniTrack: { height: 4, borderRadius: 4, backgroundColor: '#e5e7eb', overflow: 'hidden', marginTop: 4 },
   miniFill: { height: '100%', backgroundColor: c.green, borderRadius: 4 },
-  due: { color: c.green, fontWeight: '900', fontSize: 15 },
+  due: { color: '#0F6B26', fontWeight: '800', fontSize: 15, fontVariant: ['tabular-nums'] },
   stateCard: { alignItems: 'center', paddingVertical: 28, gap: 10 },
   stateTitle: { color: c.ink, fontSize: 20, fontWeight: '900', textAlign: 'center' },
   description: { color: c.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' },

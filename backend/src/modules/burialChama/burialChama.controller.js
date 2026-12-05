@@ -97,6 +97,13 @@ class BurialChamaController {
     try { res.status(202).json({ success: true, data: await BurialChamaService.disburseBurialBenefit(req.params.caseId, req.membership.chama_id, req.membership, req.user.id) }); }
     catch (error) { res.status(400).json({ success: false, message: error.message }); }
   }
+  static async getCommandCentre(req, res) {
+    try {
+      res.json({ success: true, data: await BurialChamaService.getCommandCentre(req.params.chamaId, req.membership._id, req.membership.role) });
+    } catch (error) {
+      res.status(403).json({ success: false, message: error.message });
+    }
+  }
   static async listChamaBeneficiaries(req, res) {
     try { res.json({ success: true, data: await BurialChamaService.listChamaBeneficiaries(req.params.chamaId) }); }
     catch (error) { res.status(400).json({ success: false, message: error.message }); }
@@ -255,6 +262,35 @@ class BurialChamaController {
       res.status(200).json({
         success: true,
         message: 'Beneficiary updated successfully',
+        data: beneficiary
+      });
+    } catch (error) {
+      res.status(400).json({
+        success: false,
+        message: error.message
+      });
+    }
+  }
+
+  /**
+   * Confirm or reject a pending beneficiary (officials only)
+   */
+  static async setBeneficiaryVerification(req, res) {
+    try {
+      const { beneficiaryId } = req.params;
+      const { action } = req.body || {};
+
+      const beneficiary = await BurialChamaService.setBeneficiaryVerification(
+        beneficiaryId,
+        action,
+        req.user.id,
+        req.membership?.role,
+        req.membership?.chama_id
+      );
+
+      res.status(200).json({
+        success: true,
+        message: action === 'confirm' ? 'Beneficiary confirmed' : 'Beneficiary rejected',
         data: beneficiary
       });
     } catch (error) {

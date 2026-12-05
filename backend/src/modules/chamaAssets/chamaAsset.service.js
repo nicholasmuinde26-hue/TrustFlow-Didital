@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import ChamaAsset from "../../models/ChamaAsset.js";
-import { accountingService } from "../finance/index.js";
+import { accountingService, sendB2cPayout } from "../finance/index.js";
 import { getIO } from "../realtime/index.js";
 import AppError from "../../utils/AppError.js";
 import ChamaMembership from "../../models/ChamaMembership.js";
@@ -14,7 +14,6 @@ import ChamaBusinessFunding from "../../models/ChamaBusinessFunding.js";
 import ChamaAssetDistribution from "../../models/ChamaAssetDistribution.js";
 import ChamaProfitWalletEntry from "../../models/ChamaProfitWalletEntry.js";
 import FinancialTransaction from "../../models/FinancialTransaction.js";
-import mpesaService from "../../payment/providers/mpesa/mpesa.service.js";
 import notificationService from "../../services/notification.service.js";
 import approvalService from "../approval/index.js";
 import C2bPayment from "../../models/C2bPayment.js";
@@ -1219,7 +1218,7 @@ export async function sweepDueProfitDistributions() {
     if (!claimed.modifiedCount) continue;
     const asset = await ChamaAsset.findById(distribution.asset_id).select("name");
     let failed = false;
-    for (const recipient of distribution.recipients) {
+    for (const [recipientIndex, recipient] of distribution.recipients.entries()) {
       if (recipient.payout_status === "paid") continue;
       try {
         if (recipient.method === "wallet") {
@@ -1231,8 +1230,19 @@ export async function sweepDueProfitDistributions() {
           recipient.payout_status = "paid";
         } else {
           if (recipient.mpesa_conversation_id) continue;
-          const response = await mpesaService.initiateB2cPayment({ amount: toMoney(recipient.amount), phoneNumber: recipient.phone_number, remarks: "Chama business profit share", occasion: String(distribution._id), commandId: "BusinessPayment" });
-          recipient.mpesa_conversation_id = response.conversationId;
+          const attempt = await sendB2cPayout({
+            idempotencyKey: `profit-dist-${distribution._id}-${recipient._id || recipientIndex}-${String(recipient.phone_number).replace(/\D/g, "").slice(-9)}`,
+            resourceType: "PROFIT_DISTRIBUTION",
+            resourceId: distribution._id,
+            chamaId: distribution.chama_id,
+            membershipId: recipient.member_id || null,
+            amount: toMoney(recipient.amount),
+            phoneNumber: recipient.phone_number,
+            remarks: "Chama business profit share",
+            occasion: String(distribution._id),
+            initiatedBy: distribution.created_by,
+          });
+          recipient.mpesa_conversation_id = attempt.conversation_id;
           recipient.payout_status = "processing";
         }
       } catch (error) {
@@ -1301,8 +1311,19 @@ export async function withdrawFromChamaProfitWallet(chamaId, membershipId, phone
   if (!distributionEntry) throw new AppError("No withdrawable profit balance is available", 400);
   const entry = await ChamaProfitWalletEntry.create({ chama_id: chamaId, member_id: membershipId, distribution_id: distributionEntry.distribution_id, amount: mongoose.Types.Decimal128.fromString(value.toFixed(2)), type: "withdrawal", status: "pending", description: "Member self-service M-Pesa withdrawal" });
   try {
-    const response = await mpesaService.initiateB2cPayment({ amount: value, phoneNumber, remarks: "Chama profit wallet withdrawal", occasion: String(entry._id), commandId: "BusinessPayment" });
-    entry.mpesa_conversation_id = response.conversationId;
+    const attempt = await sendB2cPayout({
+      idempotencyKey: `profit-wallet-${entry._id}-${String(phoneNumber).replace(/\D/g, "").slice(-9)}`,
+      resourceType: "PROFIT_WALLET_WITHDRAWAL",
+      resourceId: entry._id,
+      chamaId,
+      membershipId,
+      amount: value,
+      phoneNumber,
+      remarks: "Chama profit wallet withdrawal",
+      occasion: String(entry._id),
+      initiatedBy: membershipId,
+    });
+    entry.mpesa_conversation_id = attempt.conversation_id;
     await entry.save();
     return entry;
   } catch (error) {

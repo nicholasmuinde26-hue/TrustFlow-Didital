@@ -1,5 +1,6 @@
 import express from "express";
 import { protect } from "../../middleware/auth.middleware.js";
+import { requireModuleForBusiness } from "../../middleware/module.middleware.js";
 import { trackBusinessActivity } from "./businessActivity.middleware.js";
 import {
   createBusiness,
@@ -21,6 +22,8 @@ import {
   listSuppliers,
   createSupplier,
   getBusinessAccounts,
+  createBusinessAccount,
+  getBusinessReport,
   listInventory,
   addInventoryItem,
   editInventoryItem,
@@ -45,6 +48,11 @@ import {
 } from "./business.controller.js";
 
 const router = express.Router();
+
+// Chama-owned businesses inherit the owning chama's module switches; a
+// switched-off module 403s here even though the business id is not a chama id.
+// protect runs first so an anonymous caller cannot probe module state.
+router.use("/:businessId", protect, requireModuleForBusiness("businesses"));
 
 // Any signed-in user can register a personal business. Chama-owned businesses
 // are never created here: they go through a workspace request that platform
@@ -77,6 +85,10 @@ router.get("/:businessId/suppliers", protect, listSuppliers);
 router.post("/:businessId/suppliers", protect, trackBusinessActivity("suppliers.created"), createSupplier);
 
 router.get("/:businessId/accounts", protect, getBusinessAccounts);
+router.post("/:businessId/accounts", protect, trackBusinessActivity("accounts.created"), createBusinessAccount);
+
+// Read-only business reports: sales | expenses | profit-loss
+router.get("/:businessId/reports/:type", protect, getBusinessReport);
 
 // Inventory & Stock — same catalog the POS grid and marketplace both read from
 router.get("/:businessId/inventory", protect, listInventory);

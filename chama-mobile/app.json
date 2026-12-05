@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "chama-mobile",
+    "name": "VeriCircle",
     "slug": "chama-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,10 +12,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
@@ -36,7 +34,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow ChamaManager to unlock the Leadership Desk with Face ID."
+          "faceIDPermission": "Allow VeriCircle to unlock the Leadership Desk with Face ID."
         }
       ],
       [
@@ -49,7 +47,28 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-sharing",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "NextDueWidget",
+              "displayName": "Next due",
+              "description": "Your next contribution due amount and date",
+              "ios": null,
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/NextDueWidget.tsx"
+              }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -322,6 +322,15 @@ class ApprovalService {
       );
     }
 
+    // Loan disbursement: the ApprovalRequest IS the maker-checker gate —
+    // once the quorum signs off, the actual money movement runs.
+    if (request.resource_type === 'LOAN_DISBURSEMENT' && ['approved', 'rejected', 'cancelled'].includes(request.status)) {
+      const { handleDisbursementDecision } = await import('../loans/index.js');
+      await handleDisbursementDecision(request).catch((err) =>
+        console.error('[approval] LOAN_DISBURSEMENT decision failed:', err.message)
+      );
+    }
+
     // Contribution rule changes: apply the stored patch (or mark it
     // rejected) once the request reaches a final decision.
     if (request.resource_type === 'CONTRIBUTION_PLAN_CHANGE' && ['approved', 'rejected'].includes(request.status)) {

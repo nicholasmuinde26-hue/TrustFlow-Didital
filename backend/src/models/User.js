@@ -87,6 +87,51 @@ const userSchema = new mongoose.Schema(
     },
 
     // ========================================
+    // BIRTH YEAR (OPTIONAL)
+    // ========================================
+    //
+    // Collected at sign-up ("what year were you born?") to derive the
+    // age band — adult vs junior — without storing a full date of
+    // birth. Feeds the Junior/guardian limits; never used for exact
+    // age checks.
+    //
+    birth_year: {
+      type: Number,
+      min: 1900,
+      default: null,
+    },
+
+    // ========================================
+    // SIGN-UP INTENT (OPTIONAL)
+    // ========================================
+    //
+    // What the person said they want at registration ("invited", "join",
+    // "create", "personal") — used to prefill the post-signup routing
+    // (workspace request, join flow, Personal Home). Free-ish string,
+    // validated at the endpoint.
+    //
+    signup_intent: {
+      type: String,
+      trim: true,
+      maxlength: 40,
+      default: null,
+    },
+
+    // ========================================
+    // PROFILE COMPLETION (OTP-FIRST SIGN-UP)
+    // ========================================
+    //
+    // Set when the person finishes the post-OTP profile step (or the
+    // classic register form). Admin-provisioned stubs get a name before
+    // the person ever registers, so "has a name" cannot be used to decide
+    // whether they still owe us a profile — this flag can.
+    //
+    profile_completed_at: {
+      type: Date,
+      default: null,
+    },
+
+    // ========================================
     // AVATAR / PROFILE PHOTO (OPTIONAL)
     // ========================================
     //

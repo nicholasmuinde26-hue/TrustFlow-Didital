@@ -13,6 +13,8 @@ import * as Haptics from '@/src/settings/haptics';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../../../src/auth/AuthContext';
 import { useMobileNav } from '../../../src/navigation/useMobileNav';
+import { pollsApi } from '../../../src/features/polls/api';
+import { appAlert, appConfirm, toastApi } from '../../../src/components/DialogHost';
 import api, { unwrap } from '../../../src/api/client';
 import ScreenHeader from '../../../src/components/ScreenHeader';
 import SectionHeader from '../../../src/components/SectionHeader';
@@ -30,6 +32,7 @@ export default function PollDetailScreen() {
   const workspaceId = workspace?._id || workspace?.id;
   const pollId = id;
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [adminBusy, setAdminBusy] = useState(false);
 
   const pollQuery = useQuery({
     queryKey: ['poll', workspaceId, pollId],
@@ -43,7 +46,26 @@ export default function PollDetailScreen() {
 
   const poll = pollQuery.data;
   const isClosed = poll?.status === 'closed';
+  const isDraft = poll?.status === 'draft';
   const hasVoted = poll?.user_voted;
+
+  const runAdminAction = async (fn: () => Promise<any>, doneKey: string, redirect = false) => {
+    if (!workspaceId) return;
+    setAdminBusy(true);
+    try {
+      await fn();
+      toastApi.success(t(doneKey));
+      if (redirect) {
+        router.back();
+        return;
+      }
+      pollQuery.refetch();
+    } catch (e: any) {
+      appAlert(t('profErrTitle'), e?.response?.data?.message || t('loginErrSigninFallback'));
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
   const handleVote = async () => {
     if (!selectedOption || !workspaceId) return;
@@ -58,14 +80,6 @@ export default function PollDetailScreen() {
     } catch {}
   };
 
-  const handleEdit = async () => {
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
-    // Navigate to edit poll screen
-    router.push(`/chama/polls/${pollId}/edit`);
-  };
-
   const getVotePercentage = (votes: number, total: number) => {
     if (total === 0) return 0;
     return Math.round((votes / total) * 100);
@@ -73,13 +87,7 @@ export default function PollDetailScreen() {
 
   return (
     <Screen>
-      <ScreenHeader
-        title={t('pollDetails')}
-        rightAction={isOfficial ? {
-          icon: 'create-outline',
-          onPress: handleEdit,
-        } : undefined}
-      />
+      <ScreenHeader title={t('pollDetails')} />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -204,6 +212,38 @@ export default function PollDetailScreen() {
                 <Text style={styles.votedMessage}>{t('alreadyVoted')}</Text>
               </Card>
             )}
+
+            {/* Official poll management */}
+            {isOfficial && workspaceId && pollId ? (
+              <Card style={styles.adminCard}>
+                <Text style={styles.adminTitle}>{t('pollManage')}</Text>
+                {isDraft ? (
+                  <>
+                    <PrimaryButton
+                      title={t('pollOpenVoting')}
+                      onPress={() => runAdminAction(() => pollsApi.publishPoll(workspaceId, pollId), 'pollOpened')}
+                      loading={adminBusy}
+                    />
+                    <Pressable
+                      style={styles.adminDanger}
+                      disabled={adminBusy}
+                      onPress={async () => {
+                        const ok = await appConfirm(t('pollDeleteTitle'), t('pollDeleteMsg'));
+                        if (ok) runAdminAction(() => pollsApi.cancelPoll(workspaceId, pollId), 'pollDeleted', true);
+                      }}
+                    >
+                      <Text style={styles.adminDangerText}>{t('pollDelete')}</Text>
+                    </Pressable>
+                  </>
+                ) : !isClosed ? (
+                  <PrimaryButton
+                    title={t('pollCloseVoting')}
+                    onPress={() => runAdminAction(() => pollsApi.closePoll(workspaceId, pollId), 'pollClosed')}
+                    loading={adminBusy}
+                  />
+                ) : null}
+              </Card>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -351,6 +391,29 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     flex: 1,
     fontSize: 14,
     color: c.ink,
+  },
+  adminCard: {
+    gap: 10,
+    padding: 14,
+  },
+  adminTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: c.muted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  adminDanger: {
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.red,
+  },
+  adminDangerText: {
+    color: c.red,
+    fontSize: 14,
+    fontWeight: '800',
   },
   errorCard: {
     flexDirection: 'row',

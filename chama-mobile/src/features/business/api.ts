@@ -178,3 +178,70 @@ export const businessApi = {
     };
   },
 };
+
+// ── Kitchen, staff, rentals, marketplace publishing ────────────────────
+
+export const businessExtrasApi = {
+  // Kitchen — same sale queue as Sales/POS; kitchen_status: queued | ready
+  setKitchenStatus: async (businessId: string, transactionId: string, kitchenStatus: 'queued' | 'ready') => {
+    const res = unwrap<any>(await api.patch(`${base}/${businessId}/transactions/${transactionId}/kitchen-status`, { kitchen_status: kitchenStatus }));
+    return (res?.data || res) as any;
+  },
+
+  // Staff
+  staff: async (businessId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/${businessId}/staff`));
+    const list = Array.isArray(res) ? res : res?.data || res?.staff || [];
+    return (Array.isArray(list) ? list : []) as any[];
+  },
+  appointStaff: async (businessId: string, payload: Record<string, any>) => {
+    const res = unwrap<any>(await api.post(`${base}/${businessId}/staff`, payload));
+    return (res?.data || res) as any;
+  },
+  revokeStaff: async (businessId: string, staffId: string) => {
+    const res = unwrap<any>(await api.delete(`${base}/${businessId}/staff/${staffId}`));
+    return (res?.data || res) as any;
+  },
+
+  // Rental listings & inquiries
+  rentalListings: async (businessId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/${businessId}/rental-listings`));
+    const list = Array.isArray(res) ? res : res?.data || res?.listings || [];
+    return (Array.isArray(list) ? list : []) as any[];
+  },
+  createRentalListing: async (businessId: string, payload: Record<string, any>) => {
+    const res = unwrap<any>(await api.post(`${base}/${businessId}/rental-listings`, payload));
+    return (res?.data || res) as any;
+  },
+  updateRentalListing: async (businessId: string, listingId: string, payload: Record<string, any>) => {
+    const res = unwrap<any>(await api.put(`${base}/${businessId}/rental-listings/${listingId}`, payload));
+    return (res?.data || res) as any;
+  },
+  setRentalListingStatus: async (businessId: string, listingId: string, status: string) => {
+    const res = unwrap<any>(await api.patch(`${base}/${businessId}/rental-listings/${listingId}/status`, { status }));
+    return (res?.data || res) as any;
+  },
+  deleteRentalListing: async (businessId: string, listingId: string) => {
+    const res = unwrap<any>(await api.delete(`${base}/${businessId}/rental-listings/${listingId}`));
+    return (res?.data || res) as any;
+  },
+  rentalInquiries: async (businessId: string) => {
+    const res = unwrap<any>(await api.get(`${base}/${businessId}/rental-inquiries`));
+    const list = Array.isArray(res) ? res : res?.data || res?.inquiries || [];
+    return (Array.isArray(list) ? list : []) as any[];
+  },
+  setRentalInquiryStatus: async (businessId: string, inquiryId: string, status: string) => {
+    const res = unwrap<any>(await api.patch(`${base}/${businessId}/rental-inquiries/${inquiryId}/status`, { status }));
+    return (res?.data || res) as any;
+  },
+
+  // Marketplace publishing for inventory items
+  publishItem: async (businessId: string, itemId: string, payload: Record<string, any> = {}) => {
+    const res = unwrap<any>(await api.post(`${base}/${businessId}/inventory/${itemId}/publish`, payload));
+    return (res?.data || res) as any;
+  },
+  unpublishItem: async (businessId: string, itemId: string) => {
+    const res = unwrap<any>(await api.post(`${base}/${businessId}/inventory/${itemId}/unpublish`, {}));
+    return (res?.data || res) as any;
+  },
+};

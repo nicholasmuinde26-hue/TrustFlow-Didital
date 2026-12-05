@@ -26,6 +26,12 @@ import {
   rejectModuleChangeController,
   listFeatureManagedChamasController,
   configureChamaFeaturesController,
+  listWorkspaceTemplatesController,
+  seedWorkspaceTemplatesController,
+  updateWorkspaceTemplateController,
+  previewWorkspaceTemplateApplyController,
+  applyWorkspaceTemplateController,
+  rollbackWorkspaceTemplateController,
   getEntityDetailController,
   updateChamaMemberController,
   searchPeopleController,
@@ -134,6 +140,15 @@ router.post('/workspace-module-requests/:requestId/approve', requireAdminPermiss
 router.post('/workspace-module-requests/:requestId/reject', requireAdminPermission('onboarding'), rejectModuleChangeController);
 router.get('/workspace-modules/chamas', requireAdminPermission('onboarding'), listFeatureManagedChamasController);
 router.put('/workspace-modules/chamas/:chamaId', requireAdminPermission('onboarding'), configureChamaFeaturesController);
+
+// Workspace templates: per family+type starting module sets, plus the
+// bulk-apply roll-out to existing workspaces (dry-run by default).
+router.get('/workspace-templates', requireAdminPermission('onboarding'), listWorkspaceTemplatesController);
+router.post('/workspace-templates/seed', requireAdminPermission('onboarding'), requireAdminStepUp, seedWorkspaceTemplatesController);
+router.put('/workspace-templates/:family/:type', requireAdminPermission('onboarding'), requireAdminStepUp, updateWorkspaceTemplateController);
+router.get('/workspace-templates/apply/preview', requireAdminPermission('onboarding'), previewWorkspaceTemplateApplyController);
+router.post('/workspace-templates/apply', requireAdminPermission('onboarding'), requireAdminStepUp, applyWorkspaceTemplateController);
+router.post('/workspace-templates/rollback', requireAdminPermission('onboarding'), requireAdminStepUp, rollbackWorkspaceTemplateController);
 
 // Chama (organisation) KYC queue.
 router.get('/chama-kyc', requireAdminPermission('onboarding'), listChamaKycController);

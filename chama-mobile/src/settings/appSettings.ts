@@ -19,6 +19,11 @@ export type AppSettings = {
   /** Require biometric/device-credential unlock when opening the app
    *  and returning from the background. */
   appLock: boolean;
+  /** Always start cold launches with balances masked — never restore a
+   *  previously revealed state, even after a biometric unlock. */
+  maskBalancesDefault: boolean;
+  /** Member's preferred M-Pesa number, used to prefill payment sheets. */
+  defaultMpesaPhone: string;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -26,6 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   haptics: true,
   showAssistant: true,
   appLock: true,
+  maskBalancesDefault: false,
+  defaultMpesaPhone: '',
 };
 
 let settings: AppSettings = { ...DEFAULT_SETTINGS };

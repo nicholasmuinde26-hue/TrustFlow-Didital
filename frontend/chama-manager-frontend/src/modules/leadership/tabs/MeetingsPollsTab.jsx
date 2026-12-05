@@ -6,6 +6,7 @@ import chamaApi from "@/modules/chama/api/chama.api";
 import { canManageMeetings, canManagePolls } from '@/modules/workspaces/index.js';
 
 import { InputField, Notice, RoleLocked, SectionCard } from "../components/DeskUI";
+import MeetingCashCard from "../components/MeetingCashCard";
 
 // ========================================
 // MEETINGS & POLLS TAB
@@ -26,6 +27,9 @@ export default function MeetingsPollsTab({ workspaceId, role, type, data, reload
 
   const mayManageMeetings = canManageMeetings(role, type);
   const mayManagePolls = canManagePolls(role, type);
+  // Cash-at-meetings collections live on the chama-scoped API — contribution
+  // groups don't have them.
+  const isChamaType = type === "chama" || type === "burial-chama";
 
   const meetings = data?.meetings || [];
   const liveCount = meetings.filter((meeting) => meeting.status === "active").length;
@@ -91,6 +95,8 @@ export default function MeetingsPollsTab({ workspaceId, role, type, data, reload
           </RoleLocked>
         )}
       </SectionCard>
+
+      {isChamaType && <MeetingCashCard workspaceId={workspaceId} data={data} reload={reload} />}
 
       <div className="grid gap-6 sm:grid-cols-2">
         <SectionCard

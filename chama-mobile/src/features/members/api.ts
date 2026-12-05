@@ -33,4 +33,16 @@ export const membersApi = {
   rejectJoinRequest: async (workspaceId: string, memberId: string, reason?: string) => {
     return unwrap<any>(await api.patch(`/chamas/${workspaceId}/members/${memberId}/status`, { status: 'removed', reason }));
   },
+
+  // Verification vouching (L2) — chamas only. memberId is the
+  // ChamaMembership id.
+  attest: async (workspaceId: string, memberId: string, note = '') => {
+    return unwrap<any>(await api.post(`/chamas/${workspaceId}/members/${memberId}/attest`, { note }));
+  },
+  listAttestations: async (workspaceId: string, memberId: string) => {
+    return unwrap<any[]>(await api.get(`/chamas/${workspaceId}/members/${memberId}/attestations`));
+  },
+  revokeAttestation: async (workspaceId: string, attestationId: string) => {
+    return unwrap<any>(await api.post(`/chamas/${workspaceId}/attestations/${attestationId}/revoke`, {}));
+  },
 };

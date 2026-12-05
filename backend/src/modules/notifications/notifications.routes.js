@@ -9,6 +9,7 @@ import {
   markAllNotificationsAsRead,
   markNotificationsReadByRoute,
   markNotificationAsArchived,
+  unarchiveNotification,
   getAllNotifications,
   deleteNotification,
   markActionCompleted,
@@ -118,6 +119,12 @@ router.patch('/:notificationId/read', protect, markNotificationAsRead);
  * Mark notification as archived
  */
 router.patch('/:notificationId/archive', protect, markNotificationAsArchived);
+
+/**
+ * PATCH /api/v1/notifications/:notificationId/unarchive
+ * Restore an archived notification to the inbox
+ */
+router.patch('/:notificationId/unarchive', protect, unarchiveNotification);
 
 /**
  * DELETE /api/v1/notifications/:notificationId

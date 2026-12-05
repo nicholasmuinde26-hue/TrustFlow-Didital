@@ -24,6 +24,7 @@ import approvalService from "../approval/index.js";
 import accountingService from "./accounting/accounting.service.js";
 import { createAuditLog, AUDIT_SCOPE_TYPES } from "../../services/audit.service.js";
 import { AUDIT_ACTIONS } from "../../constants/audit.constants.js";
+import { withTransaction } from "../../utils/transaction.js";
 
 const money = (v) => Number(v?.toString ? v.toString() : v);
 
@@ -181,9 +182,6 @@ export async function decideAdjustment({ ownerType, ownerId, adjustmentId, appro
   }
 
   if (request.status === "approved") {
-    adjustment.status = "approved";
-    await adjustment.save();
-
     await createAuditLog({
       actorUserId,
       scopeType: AUDIT_SCOPE_TYPES.CHAMA,
@@ -193,25 +191,35 @@ export async function decideAdjustment({ ownerType, ownerId, adjustmentId, appro
       resourceId: adjustment._id
     }).catch(() => null);
 
-    const posting = await accountingService.post({
-      referenceType: "LEDGER_ADJUSTMENT_POSTING",
-      referenceId: adjustment._id,
-      owner_type: ownerType,
-      owner_id: ownerId,
-      chama: ownerId,
-      amount: money(adjustment.amount),
-      currency: adjustment.currency,
-      description: adjustment.reason,
-      debitAccountId: adjustment.debit_account_id,
-      creditAccountId: adjustment.credit_account_id,
-      created_by: actorUserId
-    });
+    // Approval stamp, journal posting and the final "posted" status are one
+    // unit — a crash between them would leave an approved adjustment with
+    // no ledger entries (or entries with a still-pending adjustment).
+    const posting = await withTransaction(async (session) => {
+      const opts = session ? { session } : {};
+      adjustment.status = "approved";
+      await adjustment.save(opts);
 
-    adjustment.status = "posted";
-    adjustment.posted_at = new Date();
-    adjustment.journal_id = posting.journalId;
-    adjustment.transaction_id = posting.transactionId;
-    await adjustment.save();
+      const result = await accountingService.post({
+        referenceType: "LEDGER_ADJUSTMENT_POSTING",
+        referenceId: adjustment._id,
+        owner_type: ownerType,
+        owner_id: ownerId,
+        chama: ownerId,
+        amount: money(adjustment.amount),
+        currency: adjustment.currency,
+        description: adjustment.reason,
+        debitAccountId: adjustment.debit_account_id,
+        creditAccountId: adjustment.credit_account_id,
+        created_by: actorUserId
+      }, session);
+
+      adjustment.status = "posted";
+      adjustment.posted_at = new Date();
+      adjustment.journal_id = result.journalId;
+      adjustment.transaction_id = result.transactionId;
+      await adjustment.save(opts);
+      return result;
+    });
 
     await createAuditLog({
       actorUserId,

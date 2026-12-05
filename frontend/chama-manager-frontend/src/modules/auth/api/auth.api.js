@@ -47,6 +47,12 @@ const authApi = {
   updateProfile(payload) {
     return api.patch("/auth/me", payload);
   },
+
+  // POST /auth/complete-profile { name?, birthYear?, intent? }
+  // Phone-first sign-up step 2 — idempotent.
+  completeProfile(payload) {
+    return api.post("/auth/complete-profile", payload);
+  },
 };
 
 export default authApi;

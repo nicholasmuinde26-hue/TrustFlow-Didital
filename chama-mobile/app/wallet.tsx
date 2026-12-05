@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
@@ -10,6 +10,7 @@ import { useWallet } from '../src/features/finance/hooks';
 import type { WalletData } from '../src/features/finance/api';
 import PaymentSheet, { type PaymentRequest } from '../src/features/payments/PaymentSheet';
 import { Card, colors, formatKes, Screen, themedSheet } from '../src/components/ui';
+import { IconChip, SectionHeader, StatusPill } from '../src/components/kit';
 import { useWorkspace } from '../src/workspace/WorkspaceContext';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { ThemeTokens } from '../src/theme/tokens';
@@ -118,6 +119,11 @@ export default function WalletScreen() {
     return list;
   }, [contributedTotal, paymentCount, isFull, wallet, withdrawalItems.length, t]);
 
+  // Burial chamas have no member wallet — cover replaces it.
+  if (type === 'burial-chama') {
+    return <Redirect href="/chama/welfare-cover" />;
+  }
+
   if (!isChamaBacked) {
     return (
       <Screen>
@@ -129,7 +135,7 @@ export default function WalletScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('compWallet')} subtitle={t('walletInChamaSub')} />
+      <ScreenHeader title={t('compWallet')} subtitle={t('walletInChamaSub')} assistant />
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -165,7 +171,7 @@ export default function WalletScreen() {
 
             {/* In this chama */}
             <View style={styles.section}>
-              <Text style={styles.sectionHeading}>{t('walletInChama')}</Text>
+              <SectionHeader title={t('walletInChama')} />
               <View style={styles.statGrid}>
                 {stats.map((s) => (
                   <Card key={s.key} style={styles.statCard}>
@@ -185,7 +191,7 @@ export default function WalletScreen() {
             {/* Pending withdrawal requests */}
             {isFull && withdrawalItems.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionHeading}>{t('walletPendingRequests')}</Text>
+                <SectionHeader title={t('walletPendingRequests')} />
                 <Card style={styles.listCard}>
                   {withdrawalItems.map((item, idx) => (
                     <View key={item.id || idx}>
@@ -198,9 +204,7 @@ export default function WalletScreen() {
                           </Text>
                           <Text style={styles.listSub}>{fmtDateTime(item.requested_at)}</Text>
                         </View>
-                        <View style={[styles.chip, { backgroundColor: colors.orange + '22' }]}>
-                          <Text style={[styles.chipText, { color: colors.orange }]}>{t('statusPending')}</Text>
-                        </View>
+                        <StatusPill label={t('statusPending')} tone="amber" />
                       </View>
                     </View>
                   ))}
@@ -211,7 +215,7 @@ export default function WalletScreen() {
             {/* Savings by plan */}
             {isFull && savingsPlans.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionHeading}>{t('walletSavingsByPlan')}</Text>
+                <SectionHeader title={t('walletSavingsByPlan')} />
                 <Card style={styles.listCard}>
                   {savingsPlans.map((plan, idx) => (
                     <View key={plan.plan_id || idx}>
@@ -235,7 +239,7 @@ export default function WalletScreen() {
             )}
             {isFull && savingsPlans.length === 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionHeading}>{t('walletSavingsByPlan')}</Text>
+                <SectionHeader title={t('walletSavingsByPlan')} />
                 <Card style={styles.listCard}>
                   <Text style={styles.emptyNote}>{t('walletNoSavingsPlan')}</Text>
                 </Card>
@@ -244,7 +248,7 @@ export default function WalletScreen() {
 
             {/* Wallet transactions */}
             <View style={styles.section}>
-              <Text style={styles.sectionHeading}>{t('walletTransactions')}</Text>
+              <SectionHeader title={t('walletTransactions')} />
               {entries.length === 0 ? (
                 <Card style={styles.listCard}>
                   <Text style={styles.emptyNote}>{t('walletNoTransactions')}</Text>
@@ -259,13 +263,11 @@ export default function WalletScreen() {
                       <View key={entry?._id || idx}>
                         {idx > 0 && <View style={styles.divider} />}
                         <View style={styles.listRow}>
-                          <View style={[styles.entryIcon, { backgroundColor: meta.direction === 'in' ? colors.green + '18' : colors.muted + '22' }]}>
-                            <Ionicons
-                              name={meta.direction === 'in' ? 'arrow-down-outline' : 'arrow-up-outline'}
-                              size={16}
-                              color={meta.direction === 'in' ? colors.green : colors.muted}
-                            />
-                          </View>
+                          <IconChip
+                            icon={meta.direction === 'in' ? 'arrow-down' : 'arrow-up'}
+                            tone={meta.direction === 'in' ? 'green' : 'teal'}
+                            size={16}
+                          />
                           <View style={{ flex: 1 }}>
                             <Text style={[styles.listTitle, failed && { textDecorationLine: 'line-through' }]}>{meta.title}</Text>
                             <Text style={styles.listSub}>
@@ -287,7 +289,7 @@ export default function WalletScreen() {
 
             {/* Contribution payments */}
             <View style={styles.section}>
-              <Text style={styles.sectionHeading}>{t('walletContributionPayments')}</Text>
+              <SectionHeader title={t('walletContributionPayments')} />
               {recentPayments.length === 0 ? (
                 <Card style={styles.listCard}>
                   <Text style={styles.emptyNote}>{t('walletNoPayments')}</Text>
@@ -306,9 +308,7 @@ export default function WalletScreen() {
                             {` · ${fmtDateTime(p.paid_at || p.createdAt)}`}
                           </Text>
                         </View>
-                        <View style={[styles.chip, { backgroundColor: colors.green + '22' }]}>
-                          <Text style={[styles.chipText, { color: colors.green }]}>{t('statusPaid')}</Text>
-                        </View>
+                        <StatusPill label={t('statusPaid')} tone="teal" />
                       </View>
                     </View>
                   ))}
@@ -344,17 +344,14 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   statCard: { flexGrow: 1, flexBasis: '47%', padding: 14, gap: 4 },
   statLabel: { color: c.muted, fontSize: 10, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' },
-  statValue: { color: c.ink, fontSize: 18, fontWeight: '900' },
+  statValue: { color: c.ink, fontSize: 18, fontWeight: '900', fontVariant: ['tabular-nums'] },
   statFoot: { color: c.muted, fontSize: 11, fontWeight: '600' },
   scopeNote: { color: c.muted, fontSize: 12, fontWeight: '600', lineHeight: 17 },
   listCard: { paddingHorizontal: 4 },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 12 },
   listTitle: { color: c.ink, fontSize: 14, fontWeight: '700' },
   listSub: { color: c.muted, fontSize: 11, fontWeight: '600', marginTop: 2 },
-  listAmount: { color: c.green, fontSize: 14, fontWeight: '800' },
-  entryIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  chip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  chipText: { fontSize: 10, fontWeight: '800' },
+  listAmount: { color: c.green, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   divider: { height: 1, backgroundColor: c.line, marginHorizontal: 12 },
   emptyNote: { color: c.muted, fontSize: 13, fontWeight: '600', textAlign: 'center', paddingVertical: 20 },
 }));

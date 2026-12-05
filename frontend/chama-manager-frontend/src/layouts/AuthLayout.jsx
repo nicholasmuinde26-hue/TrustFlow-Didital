@@ -1,10 +1,10 @@
 import React from "react";
-import { Outlet } from "react-router-dom";
-import { motion } from "framer-motion";
+import { Link, Outlet } from "react-router-dom";
 import { LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
+import { motion } from "framer-motion";
 
 import ThemeToggle from "@/shared/components/layout/ThemeToggle/ThemeToggle";
-import BrandMark from "@/shared/components/layout/BrandMark";
+import VeriCircleLogo from "@/shared/components/layout/VeriCircleLogo";
 import authBackgroundVideo from "@/assets/auth-background.mp4";
 
 const flowNodes = [
@@ -39,7 +39,7 @@ function TechBackdrop() {
         <path d="M120 930 C420 540 760 900 930 590 S1190 190 1450 80" />
       </svg>
       {flowNodes.map((node, index) => (
-        <motion.span key={index} className="auth-tech-backdrop__node" style={{ left: node.x, top: node.y, width: node.size, height: node.size }} animate={{ y: [0, -18, 0], opacity: [0.35, 1, 0.35], scale: [1, 1.35, 1] }} transition={{ duration: 5 + index, delay: node.delay, repeat: Infinity, ease: "easeInOut" }} />
+        <motion.span key={index} className="auth-tech-backdrop__node" style={{ left: node.x, top: node.y, width: node.size, height: node.size }} animate={{ y: [0, -18, 0], opacity: [0.35, 0.9, 0.35], scale: [1, 1.35, 1] }} transition={{ duration: 5 + index, delay: node.delay, repeat: Infinity, ease: "easeInOut" }} />
       ))}
       <motion.div className="auth-tech-backdrop__orbit auth-tech-backdrop__orbit--one" animate={{ rotate: 360 }} transition={{ duration: 34, repeat: Infinity, ease: "linear" }} />
       <motion.div className="auth-tech-backdrop__orbit auth-tech-backdrop__orbit--two" animate={{ rotate: -360 }} transition={{ duration: 28, repeat: Infinity, ease: "linear" }} />
@@ -48,18 +48,45 @@ function TechBackdrop() {
   );
 }
 
+function LandingBrandLogo({ height = 52, adaptive = false }) {
+  return (
+    <Link
+      to="/"
+      aria-label="VeriCircle home"
+      className="group inline-flex origin-left items-center transition-transform duration-300 ease-out hover:scale-[1.06]"
+    >
+      {adaptive ? (
+        <VeriCircleLogo height={height} className="transition-all duration-300 group-hover:drop-shadow-sm" />
+      ) : (
+        <img
+          src="/vericircle-logo-lockup.png"
+          alt="VeriCircle"
+          style={{ height, width: "auto" }}
+          className="block shrink-0 transition-all duration-300 group-hover:drop-shadow-sm"
+          draggable={false}
+        />
+      )}
+    </Link>
+  );
+}
+
 export default function AuthLayout({ children, wide = false }) {
   return (
-    <div className="auth-layout min-h-screen bg-slate-50 text-slate-900">
+    <div className="auth-layout min-h-screen bg-[#F7FBF6] text-slate-900 dark:bg-[#03150D] dark:text-slate-100">
       <div className="auth-split">
         <aside className="auth-split__visual">
           <TechBackdrop />
           <div className="auth-split__brand">
-            <BrandMark size={44} className="shrink-0" />
-            <div><p className="text-lg font-black tracking-tight text-white">ChamaManager</p><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-mist">Financial OS</p></div>
+            <LandingBrandLogo height={54} />
+            <span className="rounded-full border border-emerald-700/15 bg-white/85 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#0A7A1E] shadow-sm backdrop-blur">
+              Financial OS
+            </span>
           </div>
           <div className="auth-split__message">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-mint/20 bg-obsidian/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-mist backdrop-blur-md"><Sparkles size={13} className="text-mint" />Built for collective progress</div>
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-600/20 bg-emerald-500/10 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-800 backdrop-blur-md">
+              <Sparkles size={13} className="text-[#0FA81A]" />
+              Built for collective progress
+            </div>
             <h1>Move forward.<br /><span>Together.</span></h1>
             <p>Modern financial infrastructure for communities, contribution groups, and growing businesses.</p>
           </div>
@@ -67,12 +94,20 @@ export default function AuthLayout({ children, wide = false }) {
         </aside>
         <main className="auth-split__form-area">
           <header className="auth-split__form-header">
-            <div className="flex items-center gap-2 lg:hidden"><BrandMark size={36} className="shrink-0" /><span className="font-black tracking-tight">ChamaManager</span></div>
-            <div className="ml-auto rounded-full border border-slate-200 bg-white p-1 shadow-sm"><ThemeToggle /></div>
+            <div className="flex items-center gap-2 lg:hidden">
+              <LandingBrandLogo height={42} adaptive />
+            </div>
+            <div className="ml-auto rounded-full border border-emerald-900/10 bg-white p-1 shadow-sm dark:border-white/15 dark:bg-slate-900"><ThemeToggle /></div>
           </header>
           <motion.div initial={{ opacity: 0, y: 22 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }} className={`auth-split__form-wrap${wide ? " auth-split__form-wrap--wide" : ""}`}>
-            <div className="mb-8 text-center"><div className="mx-auto mb-4 hidden lg:block"><BrandMark size={48} /></div><p className="text-sm font-semibold text-slate-500">Welcome to ChamaManager</p><p className="mt-1 text-xs text-slate-400">Your trusted workspace for progress</p></div>
-            <div className="auth-split__content"><div className="relative w-full">{children ?? <Outlet />}</div><div className="mt-6 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-400"><LockKeyhole size={12} className="text-emerald-600" />Secure workspace authentication<ShieldCheck size={12} className="text-emerald-600" /></div></div>
+            <div className="mb-8 text-center">
+              <div className="mx-auto mb-4 hidden justify-center lg:flex">
+                <LandingBrandLogo height={56} adaptive />
+              </div>
+              <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Welcome to VeriCircle</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Your trusted workspace for progress</p>
+            </div>
+            <div className="auth-split__content"><div className="relative w-full">{children ?? <Outlet />}</div><div className="mt-6 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400"><LockKeyhole size={12} className="text-[#0A7A1E] dark:text-emerald-400" />Secure workspace authentication<ShieldCheck size={12} className="text-[#0A7A1E] dark:text-emerald-400" /></div></div>
           </motion.div>
         </main>
       </div>

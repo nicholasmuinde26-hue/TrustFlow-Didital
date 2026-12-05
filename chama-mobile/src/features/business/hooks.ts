@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '../../workspace/WorkspaceContext';
-import { businessApi, CreateItemPayload, RecordTransactionPayload } from './api';
+import { businessApi, businessExtrasApi, CreateItemPayload, RecordTransactionPayload } from './api';
 
 function useBusinessWorkspace() {
   const { activeWorkspace, type } = useWorkspace();
@@ -146,4 +146,81 @@ export function useCreateSupplier() {
       businessApi.createSupplier(workspaceId, payload),
     onSuccess: invalidate,
   });
+}
+
+// ── Kitchen / staff / rentals / marketplace ─────────────────────────────
+
+function useExtrasQuery<T>(key: string, fn: (id: string) => Promise<T>, enabled = true) {
+  const { workspaceId, enabled: wsEnabled } = useBusinessWorkspace();
+  return useQuery<T>({
+    queryKey: [key, workspaceId],
+    enabled: Boolean(workspaceId && wsEnabled && enabled),
+    queryFn: () => fn(workspaceId),
+    staleTime: 30_000,
+  });
+}
+
+export function useStaff() {
+  return useExtrasQuery<any[]>('business-staff', businessExtrasApi.staff);
+}
+
+export function useRentalListings() {
+  return useExtrasQuery<any[]>('business-rental-listings', businessExtrasApi.rentalListings);
+}
+
+export function useRentalInquiries() {
+  return useExtrasQuery<any[]>('business-rental-inquiries', businessExtrasApi.rentalInquiries, true);
+}
+
+export function useBusinessExtrasActions() {
+  const queryClient = useQueryClient();
+  const { workspaceId } = useBusinessWorkspace();
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['business-staff', workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ['business-rental-listings', workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ['business-rental-inquiries', workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ['business-sales', workspaceId] });
+    queryClient.invalidateQueries({ queryKey: ['business-inventory', workspaceId] });
+  };
+  return {
+    kitchenStatus: useMutation({
+      mutationFn: ({ transactionId, status }: { transactionId: string; status: 'queued' | 'ready' }) =>
+        businessExtrasApi.setKitchenStatus(workspaceId, transactionId, status),
+      onSuccess: invalidate,
+    }),
+    appointStaff: useMutation({
+      mutationFn: (payload: Record<string, any>) => businessExtrasApi.appointStaff(workspaceId, payload),
+      onSuccess: invalidate,
+    }),
+    revokeStaff: useMutation({
+      mutationFn: (staffId: string) => businessExtrasApi.revokeStaff(workspaceId, staffId),
+      onSuccess: invalidate,
+    }),
+    createListing: useMutation({
+      mutationFn: (payload: Record<string, any>) => businessExtrasApi.createRentalListing(workspaceId, payload),
+      onSuccess: invalidate,
+    }),
+    setListingStatus: useMutation({
+      mutationFn: ({ listingId, status }: { listingId: string; status: string }) =>
+        businessExtrasApi.setRentalListingStatus(workspaceId, listingId, status),
+      onSuccess: invalidate,
+    }),
+    deleteListing: useMutation({
+      mutationFn: (listingId: string) => businessExtrasApi.deleteRentalListing(workspaceId, listingId),
+      onSuccess: invalidate,
+    }),
+    setInquiryStatus: useMutation({
+      mutationFn: ({ inquiryId, status }: { inquiryId: string; status: string }) =>
+        businessExtrasApi.setRentalInquiryStatus(workspaceId, inquiryId, status),
+      onSuccess: invalidate,
+    }),
+    publishItem: useMutation({
+      mutationFn: (itemId: string) => businessExtrasApi.publishItem(workspaceId, itemId),
+      onSuccess: invalidate,
+    }),
+    unpublishItem: useMutation({
+      mutationFn: (itemId: string) => businessExtrasApi.unpublishItem(workspaceId, itemId),
+      onSuccess: invalidate,
+    }),
+  };
 }

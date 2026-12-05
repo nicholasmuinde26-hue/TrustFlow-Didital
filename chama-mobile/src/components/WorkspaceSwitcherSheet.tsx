@@ -11,6 +11,8 @@ import { useAppColors, useThemedStyles } from './ui';
 import { lightTokens, ThemeTokens } from '../theme/tokens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n/LanguageContext';
+import { useWorkspaceActivity } from '../features/notifications/useWorkspaceActivity';
+import { router } from 'expo-router';
 import { appConfirm, toastApi } from './DialogHost';
 import type { I18nKey } from '../constants/i18n';
 
@@ -43,6 +45,11 @@ export default function WorkspaceSwitcherSheet({ visible, onClose }: Props) {
   const insets = useSafeAreaInsets();
   const { workspace, workspaces, selectWorkspace } = useAuth();
   const queryClient = useQueryClient();
+  // Unread activity per chama (notices + chat + announcements) — shown as
+  // count badges so members can see which group needs attention before
+  // switching. Shares the cache with the app-wide inbox badge.
+  const { byWorkspace } = useWorkspaceActivity();
+  const activityById = new Map(byWorkspace.map((a) => [a.workspaceId, a.total]));
   const [slideAnim] = useState(() => new Animated.Value(0));
   const { height } = Dimensions.get('window');
 
@@ -106,6 +113,22 @@ export default function WorkspaceSwitcherSheet({ visible, onClose }: Props) {
         </View>
 
         <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+          {/* Personal Space is user-scoped, not a workspace — pinned on top so
+              it's reachable from any group and works with zero groups. */}
+          <Pressable
+            onPress={() => { onClose(); router.push('/personal' as any); }}
+            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+            accessibilityRole="button"
+          >
+            <View style={[styles.avatar, { backgroundColor: `${colors.green}18` }]}>
+              <Ionicons name="wallet-outline" size={20} color={colors.green} />
+            </View>
+            <View style={styles.info}>
+              <Text style={styles.name}>{t('mePersonalSpace')}</Text>
+              <Text style={styles.meta}>{t('mePersonalSpaceSub')}</Text>
+            </View>
+          </Pressable>
+
           {workspaces.map(item => {
             const id     = String(item._id || item.id);
             const active = id === String(workspace?._id || workspace?.id);
@@ -141,12 +164,33 @@ export default function WorkspaceSwitcherSheet({ visible, onClose }: Props) {
                   </Text>
                 </View>
 
+                {/* Unread activity count for this chama */}
+                {(activityById.get(id) ?? 0) > 0 && (
+                  <View style={styles.unreadBadge} accessibilityLabel={t('unreadNotices', { count: activityById.get(id) ?? 0 })}>
+                    <Text style={styles.unreadBadgeText}>
+                      {(activityById.get(id) ?? 0) > 9 ? '9+' : activityById.get(id)}
+                    </Text>
+                  </View>
+                )}
+
                 {active && <Ionicons name="checkmark-circle" size={20} color={colors.green} style={{ marginLeft: 4 }} />}
 
               </Pressable>
             );
           })}
         </ScrollView>
+
+        <Pressable
+          style={styles.newRow}
+          onPress={() => {
+            onClose();
+            router.push('/(auth)/onboarding?add=1' as any);
+          }}
+          accessibilityRole="button"
+        >
+          <Ionicons name="add-circle-outline" size={20} color="#0f766e" />
+          <Text style={styles.newRowText}>{t('wsRequestNew')}</Text>
+        </Pressable>
 
         {workspaces.length === 0 && (
           <View style={styles.empty}>
@@ -195,6 +239,19 @@ const makeStyles = (c: ThemeTokens) => StyleSheet.create({
   meta: { color: c.muted, fontSize: 13, marginTop: 2 },
   roleBadge: { borderRadius: 20, paddingVertical: 4, paddingHorizontal: 10 },
   roleText: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+  unreadBadge: {
+    minWidth: 22, height: 22, borderRadius: 11,
+    backgroundColor: c.green,
+    alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 6, marginLeft: 2,
+  },
+  unreadBadgeText: { color: onGreen(c), fontSize: 11, fontWeight: '800' },
   empty: { alignItems: 'center', paddingVertical: 32 },
   emptyText: { color: c.muted, fontSize: 15 },
+  newRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    marginHorizontal: 22, marginTop: 12, paddingVertical: 12, paddingHorizontal: 14,
+    borderRadius: 14, borderWidth: 1, borderColor: c.line, borderStyle: 'dashed',
+  },
+  newRowText: { color: '#0f766e', fontSize: 15, fontWeight: '700' },
 });

@@ -168,10 +168,10 @@
   background-image:
     linear-gradient(
       90deg,
+      #7ee81a,
       #6ee0b6,
-      #7dd3fc,
-      #a7f3d0,
-      #6ee0b6
+      #4ade80,
+      #7ee81a
     );
 
   background-size: 200% auto;
@@ -197,6 +197,26 @@
 .lp-glow {
   animation:
     lp-glow 2.2s ease-out infinite;
+}
+
+@keyframes lp-glow-light {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 24px -8px rgba(10, 122, 30, 0.35),
+      0 0 0 0 rgba(18, 181, 10, 0.32);
+  }
+
+  50% {
+    box-shadow:
+      0 12px 28px -8px rgba(10, 122, 30, 0.4),
+      0 0 0 10px rgba(18, 181, 10, 0);
+  }
+}
+
+.lp-glow-light {
+  animation:
+    lp-glow-light 2.4s ease-out infinite;
 }
 
 
@@ -315,7 +335,7 @@
 
   border-radius: 2px;
 
-  background: #6ee0b6;
+  background: #7ee81a;
 
   transform: scaleX(0);
   transform-origin: left;
@@ -346,6 +366,7 @@
   .lp-float-slow,
   .lp-shimmer,
   .lp-glow,
+  .lp-glow-light,
   .lp-ping,
   .lp-marquee-track {
     animation: none !important;
@@ -415,9 +436,9 @@
   animation: none !important;
 }
 
-/* vibrance boost on the illustrated scenes */
+/* natural daylight clarity on the hero scenes & photography */
 .lp-vivid {
-  filter: saturate(1.45) brightness(1.14) contrast(1.05);
+  filter: saturate(1.06) brightness(1.01);
 }
 
 
@@ -551,12 +572,12 @@
    HERO: FIT-TO-SCREEN + EXTRA MOTION
    ============================================================ */
 
-/* the whole hero is exactly one screen tall (minus the 4rem header) */
+/* the whole hero is exactly one screen tall (minus the 5rem header) */
 .lp-hero {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 4rem);
-  min-height: calc(100svh - 4rem);
+  min-height: calc(100vh - 5rem);
+  min-height: calc(100svh - 5rem);
 }
 
 /* headline scales with BOTH width and height so it never pushes the hero past the screen */
@@ -692,15 +713,15 @@
   }
 }
 
-/* aurora colour washes (per slide accent), only animated on the active slide */
+/* aurora colour washes (per slide accent), soft ambient tint for light hero */
 .lp-aurora {
   position: absolute;
   width: 62vmax;
   height: 62vmax;
   border-radius: 50%;
   background: radial-gradient(circle at center, var(--c) 0%, transparent 62%);
-  mix-blend-mode: screen;
-  opacity: 0.4;
+  mix-blend-mode: normal;
+  opacity: 0.16;
   pointer-events: none;
 }
 
@@ -862,7 +883,7 @@
 
 /* gradient headline accent for light sections (dark sections use .lp-shimmer) */
 .lp-shimmer-dark {
-  background-image: linear-gradient(90deg, #059669, #0ea5e9, #8b5cf6, #059669);
+  background-image: linear-gradient(90deg, #04331f, #0a7a1e, #12b50a, #04331f);
   background-size: 200% auto;
   animation: lp-shimmer 6s linear infinite;
 }
@@ -907,7 +928,7 @@
   inset: 0;
   border-radius: inherit;
   padding: 1.5px;
-  background: var(--g, linear-gradient(135deg, #34d399, #38bdf8));
+  background: var(--g, linear-gradient(135deg, #0a7a1e, #12b50a, #7ee81a));
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
@@ -925,7 +946,7 @@
 /* flowing dashed connector */
 .lp-flow {
   height: 2px;
-  background-image: linear-gradient(90deg, rgba(16, 185, 129, 0.7) 50%, transparent 50%);
+  background-image: linear-gradient(90deg, rgba(10, 122, 30, 0.7) 50%, transparent 50%);
   background-size: 14px 2px;
   animation: lp-flow 0.9s linear infinite;
 }

@@ -114,13 +114,13 @@ export default function AdminPlatformSettingsPage() {
         <h2 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-slate-500"><Download size={16} /> Export data (CSV)</h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Downloads up to 50,000 records. Exports are permission-gated and logged.</p>
         <div className="mt-4 grid gap-2 sm:grid-cols-3">
-          <button onClick={() => exportCsv("/admin/export/users.csv", "chamamanager-users.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          <button onClick={() => exportCsv("/admin/export/users.csv", "vericircle-users.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             Users
           </button>
-          <button onClick={() => exportCsv("/admin/export/transactions.csv", "chamamanager-transactions.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          <button onClick={() => exportCsv("/admin/export/transactions.csv", "vericircle-transactions.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             Transactions
           </button>
-          <button onClick={() => exportCsv("/admin/export/contributions.csv", "chamamanager-contributions.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          <button onClick={() => exportCsv("/admin/export/contributions.csv", "vericircle-contributions.csv")} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             Contributions
           </button>
         </div>

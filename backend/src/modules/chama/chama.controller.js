@@ -133,6 +133,7 @@ export const createChamaController = async (
       workspaceModules,
       organizationFamily,
       organizationType,
+      registration,
       // Optional: "Does this chama already own a business or property?"
       // step in the creation wizard. Skippable — most chamas don't have
       // one yet, and the dashboard simply omits the Assets & Income panel
@@ -172,6 +173,7 @@ export const createChamaController = async (
         workspaceModules,
         organizationFamily,
         organizationType,
+        registration,
       });
 
 

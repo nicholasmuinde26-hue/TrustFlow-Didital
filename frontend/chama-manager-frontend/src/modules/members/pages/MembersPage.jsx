@@ -1138,7 +1138,7 @@ export default function MembersPage() {
         </div>
       )}
 
-      {selectedMember && <MemberDetailsDrawer member={selectedMember} workspaceId={workspaceId} canViewContributions={canViewMemberContributions} attendance={attendanceByMember[selectedMember._id]} onClose={() => setSelectedMember(null)} />}
+      {selectedMember && <MemberDetailsDrawer member={selectedMember} workspaceId={workspaceId} workspaceType={type} canViewContributions={canViewMemberContributions} attendance={attendanceByMember[selectedMember._id]} onClose={() => setSelectedMember(null)} />}
 
       {/* Invite Member Modal */}
       {showInviteModal && (

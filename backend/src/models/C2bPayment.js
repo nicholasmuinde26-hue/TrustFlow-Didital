@@ -79,6 +79,12 @@ const c2bPaymentSchema = new mongoose.Schema(
     reconciled_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     reconciled_at: { type: Date, default: null },
 
+    // Why a human assigned this payment — required on every manual
+    // match so the audit trail shows WHO decided the money belonged
+    // to a member and on WHAT grounds (typo'd account number, member
+    // paid from a different phone, etc).
+    resolution_reason: { type: String, trim: true, default: '' },
+
     // Full raw ConfirmationURL payload, kept for audit/debugging.
     raw_callback: { type: mongoose.Schema.Types.Mixed },
   },

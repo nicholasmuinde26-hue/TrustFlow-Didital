@@ -35,6 +35,7 @@ import {
   getOrganizationPresetKey,
   getDefaultTerminology,
 } from '../../constants/organizationTypes.constants.js';
+import { buildConfigFromTemplate } from '../workspaces/workspaceTemplate.service.js';
 import { generateUniqueJoinCode } from '../../utils/joinCode.js';
 import { formatPhone } from '../../utils/phone.js';
 import { sendWorkspaceRequestStatusEmail } from '../../services/notifications/email.service.js';
@@ -880,7 +881,7 @@ const normalizeWorkspaceConfigInput = (input) => {
 // What the new chama should be created with. An explicit module selection
 // wins; otherwise the chama gets the legacy set for its category, which is
 // exactly what it showed before workspaces were configurable.
-const resolveChamaWorkspaceSetup = (request, adminUser) => {
+const resolveChamaWorkspaceSetup = async (request, adminUser) => {
   const selection = normalizeWorkspaceConfigInput(
     request.workspaceConfig?.toObject ? request.workspaceConfig.toObject() : request.workspaceConfig
   );
@@ -905,9 +906,22 @@ const resolveChamaWorkspaceSetup = (request, adminUser) => {
     return { config, chamaType };
   }
 
-  // No explicit selection: start from the preset for the organization's
-  // family + type. Plain chamas with no type chosen keep the legacy behaviour.
+  // No explicit selection: start from the WorkspaceTemplate for the
+  // organization's family + type (database, constants as fallback).
+  // Plain chamas with no type chosen keep the legacy behaviour.
   const legacy = family === 'chama' && orgType === 'custom';
+  if (!legacy) {
+    const fromTemplate = await buildConfigFromTemplate({
+      family,
+      type: orgType,
+      terminology,
+      configuredBy: adminUser?._id || null,
+    });
+    if (fromTemplate) {
+      // 'burial' shell only when the template enables burial cover, as before.
+      return { config: fromTemplate.config, chamaType: fromTemplate.chamaType === 'burial' ? 'burial' : 'standard' };
+    }
+  }
   const defaultPreset = legacy
     ? (request.category === 'burial' ? 'burial' : 'standard')
     : getOrganizationPresetKey(family, orgType);
@@ -1074,6 +1088,17 @@ const findOrCreateUserStub = async ({ name, fullName, phone, email, fallbackUser
   return user;
 };
 
+// An official seat provisioned for an UNVERIFIED account (admin-created
+// stub, or a user who has never completed OTP) must not be active: the
+// person hasn't proven they control the phone it was assigned to. The
+// seat stays 'pending' with claim_pending until their first verified
+// login activates it (auth.service.verifyOtp). Verified users get an
+// active seat immediately, same as before.
+const seatClaimState = (user) =>
+  user?.isPhoneVerified
+    ? { status: 'active', claim_pending: false }
+    : { status: 'pending', claim_pending: true };
+
 // ========================================
 // APPROVE WORKSPACE REQUEST & CREATE ENTITY
 // ========================================
@@ -1115,7 +1140,7 @@ export const approveWorkspaceRequest = async (requestId, adminUser, edits = {}) 
     const joinCode = await generateUniqueJoinCode();
 
     // 3. Create Chama (with the workspace modules the admin chose)
-    const { config: workspaceConfig, chamaType } = resolveChamaWorkspaceSetup(request, adminUser);
+    const { config: workspaceConfig, chamaType } = await resolveChamaWorkspaceSetup(request, adminUser);
     const chama = await Chama.create({
       name: request.name,
       monthly_savings: request.monthlySavings || 1000,
@@ -1138,7 +1163,7 @@ export const approveWorkspaceRequest = async (requestId, adminUser, edits = {}) 
       chama_id: chama._id,
       user_id: chairUser._id,
       role: 'chairperson',
-      status: 'active',
+      ...seatClaimState(chairUser),
       payout_position: 1,
     });
 
@@ -1158,7 +1183,7 @@ export const approveWorkspaceRequest = async (requestId, adminUser, edits = {}) 
           chama_id: chama._id,
           user_id: treasurerUser._id,
           role: 'treasurer',
-          status: 'active',
+          ...seatClaimState(treasurerUser),
           payout_position: 2,
         });
       }
@@ -1178,7 +1203,7 @@ export const approveWorkspaceRequest = async (requestId, adminUser, edits = {}) 
           chama_id: chama._id,
           user_id: secretaryUser._id,
           role: 'secretary',
-          status: 'active',
+          ...seatClaimState(secretaryUser),
           payout_position: 3,
         });
       }
@@ -1202,7 +1227,7 @@ export const approveWorkspaceRequest = async (requestId, adminUser, edits = {}) 
             user_id: cUser._id,
             role: 'committee_member',
             custom_title: cm.role || 'Committee Member',
-            status: 'active',
+            ...seatClaimState(cUser),
             payout_position: position++,
           });
         }

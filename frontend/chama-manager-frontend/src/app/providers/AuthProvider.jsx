@@ -116,6 +116,15 @@ export default function AuthProvider({ children }) {
 
   //-----------------------------------------------------
 
+  async function completeProfile(payload) {
+    const data = await authService.completeProfile(payload);
+    // Keep the context user in sync with the just-saved fields.
+    setUser((prev) => (prev ? { ...prev, ...(data.user ?? data) } : prev));
+    return data;
+  }
+
+  //-----------------------------------------------------
+
   async function logout() {
     try {
       await authService.logout();
@@ -138,6 +147,7 @@ export default function AuthProvider({ children }) {
       verifyOtp,
       sendOtp,
       getOtpChannels,
+      completeProfile,
       logout,
       refresh: loadUser,
       suppressGuestRedirect,

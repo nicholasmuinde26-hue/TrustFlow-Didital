@@ -28,6 +28,64 @@ export const PROFILE_UPDATE_FIELDS = [
   'avatar_url'
 ];
 
+// ========================================
+// SENSITIVE FIELD LOCKS
+// ========================================
+//
+// Once an account is phone-verified, its sign-in phone and its recorded
+// national ID are treated as verified identity data: the member cannot
+// rewrite them self-service (a silent phone swap would also reset
+// isPhoneVerified and could hijack the login identity). Changes go
+// through an official — treasurer/chairperson via the member-profile
+// endpoint, or a platform admin — who can vouch for the correction.
+//
+// Callers that ARE the privileged path (official editing a member, or
+// admin tooling) simply don't call this guard.
+//
+// ========================================
+
+export const assertSensitiveProfileEditsAllowed = ({
+  targetUser,
+  updates
+}) => {
+
+  if (!targetUser?.isPhoneVerified) return;
+
+  if (
+    updates?.phone !== undefined &&
+    updates.phone !== null &&
+    String(updates.phone).trim() !== ''
+  ) {
+    let formatted = null;
+    try {
+      formatted = formatPhone(String(updates.phone));
+    } catch {
+      formatted = null; // invalid input — buildUserProfileUpdates will 400 it
+    }
+    if (formatted && formatted !== targetUser.phone) {
+      throw new AppError(
+        'Your phone number is locked because it is your verified sign-in identity. Ask your chama chairperson or an admin to change it.',
+        403
+      );
+    }
+  }
+
+  if (updates?.id_number !== undefined && targetUser.id_number) {
+    const next =
+      updates.id_number === null ||
+      String(updates.id_number).trim() === ''
+        ? null
+        : String(updates.id_number).trim();
+    if (next !== targetUser.id_number) {
+      throw new AppError(
+        'Your ID number is locked once recorded. Ask your chama chairperson or an admin to correct it.',
+        403
+      );
+    }
+  }
+
+};
+
 
 // ========================================
 // BUILD USER PROFILE UPDATES

@@ -151,6 +151,7 @@ export default function MyContributions({ chamaId, base }) {
   const [forecast, setForecast] = useState(null);
   const now = useTicker(60_000);
   const ws = useWorkspace();
+  const isBurialChama = Boolean(ws?.isBurialChama);
   const groupName = ws?.currentWorkspace?.name || ws?.activeWorkspace?.name || "Your group";
   const { user } = useAuth();
   const memberName = user?.name || "Member";
@@ -648,8 +649,8 @@ export default function MyContributions({ chamaId, base }) {
                 <Wallet size={18} />
               </div>
               <div>
-                <p className="text-sm font-black text-slate-950 dark:text-mist">My wallet</p>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-400">Your whole money position</p>
+                <p className="text-sm font-black text-slate-950 dark:text-mist">{isBurialChama ? "My cover" : "My wallet"}</p>
+                <p className="mt-0.5 text-[11px] font-medium text-slate-400">{isBurialChama ? "Your burial cover & welfare standing" : "Your whole money position"}</p>
               </div>
             </Link>
           </div>

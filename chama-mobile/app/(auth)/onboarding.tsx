@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appAlert, toastApi } from '@/src/components/DialogHost';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as Haptics from '@/src/settings/haptics';
@@ -46,6 +46,8 @@ const STATUS_COLORS: Record<string, string> = {
 export default function OnboardingScreen() {
   const { t } = useI18n();
   const { user, workspaces, logout } = useAuth();
+  const { add } = useLocalSearchParams<{ add?: string }>();
+  const isAddMode = add === '1';
   const insets = useSafeAreaInsets();
   const [entityType, setEntityType] = useState<EntityType>('chama');
   const [name, setName] = useState('');
@@ -65,7 +67,7 @@ export default function OnboardingScreen() {
     ['PENDING', 'UNDER_REVIEW'].includes(r.status));
 
   useEffect(() => {
-    if (workspaces.length > 0) {
+    if (workspaces.length > 0 && !isAddMode) {
       // Already has a workspace — nothing to onboard.
       router.replace('/(tabs)' as any);
     }
@@ -115,7 +117,7 @@ export default function OnboardingScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {workspaces.length > 0 ? (
+        {workspaces.length > 0 && !isAddMode ? (
           <Card style={styles.card}>
             <Text style={styles.body}>{t('onbHasWorkspace')}</Text>
             <PrimaryButton title={t('onbGoToApp')} onPress={() => router.replace('/(tabs)' as any)} />

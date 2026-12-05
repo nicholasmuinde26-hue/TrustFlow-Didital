@@ -40,6 +40,17 @@ const burialCaseSchema = new mongoose.Schema(
       trim: true
     },
 
+    // Client-generated idempotency key (offline queue replays) — a retried
+    // report with the same key returns the original case instead of
+    // creating a duplicate.
+    client_report_id: {
+      type: String,
+      trim: true,
+      default: null,
+      index: true,
+      sparse: true
+    },
+
     // ---------------------------------------------------
     // Case type
     // ---------------------------------------------------

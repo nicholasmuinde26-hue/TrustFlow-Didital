@@ -167,6 +167,24 @@ const journalSchema = new mongoose.Schema(
     }
 );
 
+// ========================================
+// IMMUTABILITY — the ledger is append-only
+// ========================================
+//
+// Journals are the audit trail of record: corrections happen via
+// reversal entries, never deletion. Block every Mongoose delete path so
+// a stray cleanup script or future code path can't silently erase
+// history.
+// ========================================
+
+const blockLedgerDelete = function () {
+  throw new Error(`${this.constructor.modelName} records are immutable — post a reversing entry instead of deleting`);
+};
+
+journalSchema.pre('deleteOne', blockLedgerDelete);
+journalSchema.pre('deleteMany', blockLedgerDelete);
+journalSchema.pre('findOneAndDelete', blockLedgerDelete);
+
 export default mongoose.model(
     "Journal",
     journalSchema

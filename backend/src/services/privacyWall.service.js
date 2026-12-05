@@ -313,30 +313,73 @@ class PrivacyWallService {
   /**
    * Filter object based on privacy configuration
    */
-  filterObject(obj, config) {
-    if (!obj || typeof obj !== 'object') {
-      return obj;
+  filterObject(obj, config, seen = new WeakSet()) {
+    const normalized = this.toPlainValue(obj);
+    if (normalized === null || typeof normalized !== 'object' || this.isLeafValue(normalized)) {
+      return normalized;
     }
 
-    if (Array.isArray(obj)) {
-      return obj.map(item => this.filterObject(item, config));
+    if (seen.has(normalized)) {
+      return undefined;
+    }
+    seen.add(normalized);
+
+    if (Array.isArray(normalized)) {
+      return normalized
+        .map(item => this.filterObject(item, config, seen))
+        .filter(item => item !== undefined);
     }
 
     const filtered = {};
 
-    for (const key in obj) {
-      if (obj.hasOwnProperty(key)) {
+    for (const key in normalized) {
+      if (normalized.hasOwnProperty(key)) {
         if (this.shouldIncludeField(key, config)) {
-          if (typeof obj[key] === 'object' && obj[key] !== null) {
-            filtered[key] = this.filterObject(obj[key], config);
-          } else {
-            filtered[key] = obj[key];
-          }
+          filtered[key] = this.filterObject(normalized[key], config, seen);
         }
       }
     }
 
     return filtered;
+  }
+
+  /**
+   * Normalize a value for recursive filtering:
+   * - mongoose documents -> plain objects via toObject()
+   * - BSON types, Dates, RegExps, Buffers -> returned as leaf values
+   * - plain objects/arrays pass through unchanged
+   */
+  toPlainValue(value) {
+    if (value === null || value === undefined) {
+      return value;
+    }
+    if (typeof value !== 'object') {
+      return value;
+    }
+
+    // Leaf types that must not be walked
+    if (this.isLeafValue(value)) {
+      return value;
+    }
+
+    // Mongoose document -> plain object
+    if (value._doc && typeof value.toObject === 'function') {
+      return value.toObject();
+    }
+
+    return value;
+  }
+
+  /**
+   * Object types that must be treated as leaf values, never walked
+   */
+  isLeafValue(value) {
+    return (
+      value instanceof Date ||
+      value instanceof RegExp ||
+      (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) ||
+      Boolean(value._bsontype) // ObjectId, Decimal128, etc.
+    );
   }
 
   /**
@@ -526,23 +569,35 @@ class PrivacyWallService {
   /**
    * Mask sensitive fields in data object
    */
-  maskSensitiveFields(obj) {
-    if (!obj || typeof obj !== 'object') {
-      return obj;
+  maskSensitiveFields(obj, seen = new WeakSet()) {
+    const normalized = this.toPlainValue(obj);
+    if (normalized === null || typeof normalized !== 'object' || this.isLeafValue(normalized)) {
+      return normalized;
     }
 
-    if (Array.isArray(obj)) {
-      return obj.map(item => this.maskSensitiveFields(item));
+    if (seen.has(normalized)) {
+      return undefined;
+    }
+    seen.add(normalized);
+
+    if (Array.isArray(normalized)) {
+      return normalized
+        .map(item => this.maskSensitiveFields(item, seen))
+        .filter(item => item !== undefined);
     }
 
     const masked = {};
 
-    for (const key in obj) {
-      if (obj.hasOwnProperty(key)) {
-        if (typeof obj[key] === 'object' && obj[key] !== null) {
-          masked[key] = this.maskSensitiveFields(obj[key]);
+    for (const key in normalized) {
+      if (normalized.hasOwnProperty(key)) {
+        const value = normalized[key];
+        if (value !== null && typeof value === 'object') {
+          const maskedValue = this.maskSensitiveFields(value, seen);
+          if (maskedValue !== undefined) {
+            masked[key] = maskedValue;
+          }
         } else {
-          masked[key] = this.maskSensitiveField(key, obj[key]);
+          masked[key] = this.maskSensitiveField(key, value);
         }
       }
     }

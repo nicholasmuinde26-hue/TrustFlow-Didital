@@ -6,11 +6,13 @@ import {
   loginUser,
   getCurrentUser,
   updateCurrentUser,
+  completeProfile,
   getOtpChannelsForPhone,
   createAuthHandoff,
   redeemAuthHandoff,
 } from './auth.service.js';
 import { signInWithGoogle } from './googleAuth.service.js';
+import { bindDevice } from '../verification/verification.service.js';
 
 import AppError from '../../utils/AppError.js';
 import { PROFILE_UPDATE_FIELDS } from '../../utils/Userprofile.js';
@@ -22,6 +24,30 @@ const requestContext = (req) => ({
   // telemetry only; authentication never depends on this value.
   deviceId: req.get('x-device-id') || undefined,
 });
+
+// Bind the caller's device for verification L1. Called only after the
+// second factor proved the account (OTP verify / Google sign-in), so a
+// stolen session alone can't bind new hardware. Best-effort: a bad
+// device id must never fail the login itself.
+const maybeBindDevice = async (req, userId) => {
+  const deviceId = req.body?.deviceId || req.get('x-device-id');
+  if (!deviceId || !userId) return;
+  try {
+    const ua = String(req.get('user-agent') || '').toLowerCase();
+    const platform =
+      req.body?.devicePlatform ||
+      (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ios') ? 'ios'
+        : ua.includes('android') ? 'android'
+        : 'web');
+    await bindDevice(userId, {
+      deviceId,
+      platform,
+      label: req.body?.deviceLabel || '',
+    });
+  } catch {
+    // invalid/duplicate device ids are ignored — login still succeeds
+  }
+};
 
 // ========================================
 // REQUEST OTP (USER-CHOSEN CHANNEL: SMS / EMAIL / WHATSAPP)
@@ -71,6 +97,8 @@ export const verifyOtpController = async (req, res, next) => {
     const { phone, email, identifier, otpCode } = req.body;
 
     const result = await verifyOtp({ phone, email, identifier, otpCode, context: requestContext(req) });
+
+    await maybeBindDevice(req, result?.user?._id || result?.user?.id);
 
     res.status(200).json({
       success: true,
@@ -225,6 +253,23 @@ export const updateMeController = async (req, res, next) => {
 };
 
 
+// ========================================
+// COMPLETE PROFILE (phone-first sign-up, step 2)
+// ========================================
+
+export const completeProfileController = async (req, res, next) => {
+  try {
+    const user = await completeProfile(req.user._id, req.body || {});
+    res.status(200).json({
+      success: true,
+      message: 'Profile completed',
+      data: { user },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createAuthHandoffController = async (req, res, next) => {
   try {
     const result = await createAuthHandoff(req.user._id);
@@ -250,6 +295,7 @@ export const googleSignInController = async (req, res, next) => {
       throw new AppError('Google idToken is required', 400);
     }
     const result = await signInWithGoogle({ idToken, context: requestContext(req) });
+    await maybeBindDevice(req, result?.user?._id || result?.user?.id);
     res.status(200).json({ success: true, data: result });
   } catch (error) {
     next(error);

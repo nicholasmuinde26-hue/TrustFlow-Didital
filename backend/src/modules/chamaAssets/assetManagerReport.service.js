@@ -7,6 +7,7 @@ import User from "../../models/User.js";
 import AppError from "../../utils/AppError.js";
 import { getIO } from "../realtime/index.js";
 import notificationService from "../../services/notification.service.js";
+import { enabledChamaIdSet } from "../../jobs/moduleGate.js";
 
 const emitToChama = (chamaId, event, payload) => {
   try {
@@ -347,7 +348,11 @@ export async function sweepManagerReportSchedules() {
   }
 
   const assets = await ChamaAsset.find({ status: "active", "manager_reporting.enabled": true }).select("_id chama_id");
+  // Chamas that switched assets off pause report periods entirely - no new
+  // periods opening and no "missed" escalation while the module is hidden.
+  const enabledChamaIds = await enabledChamaIdSet("assets");
   for (const asset of assets) {
+    if (!enabledChamaIds.has(String(asset.chama_id))) continue;
     await openNextReportPeriodIfNeeded(asset.chama_id, asset._id).catch((error) => console.error("[asset-manager-report-sweep] failed for asset", asset._id.toString(), error.message));
   }
 }

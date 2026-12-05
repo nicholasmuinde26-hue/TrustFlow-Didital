@@ -23,6 +23,7 @@ import useAuth from "@/app/hooks/useAuth";
 import useUpdateProfile from "@/modules/auth/hooks/useUpdateProfile";
 import { useTheme } from "@/app/providers/ThemeProvider";
 import fileToDataUri from "@/utils/fileToDataUri";
+import api from "@/app/services/api";
 
 const MAX_AVATAR_BYTES = 2_800_000; // matches backend limit
 const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -46,6 +47,32 @@ export default function AccountSettingsPage() {
   const [saveError, setSaveError] = useState(null);
   const [saved, setSaved] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [devices, setDevices] = useState([]);
+  const [revokingId, setRevokingId] = useState(null);
+
+  const loadDevices = async () => {
+    try {
+      const { data } = await api.get("/auth/devices");
+      setDevices(data?.data || data || []);
+    } catch {
+      setDevices([]);
+    }
+  };
+
+  useEffect(() => { loadDevices(); }, []);
+
+  const handleRevokeDevice = async (deviceId) => {
+    setRevokingId(deviceId);
+    try {
+      await api.delete(`/auth/devices/${encodeURIComponent(deviceId)}`);
+      toast.success("Device removed");
+      await loadDevices();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Could not remove that device");
+    } finally {
+      setRevokingId(null);
+    }
+  };
 
   // Keep the form in sync whenever the authenticated user changes/loads.
   useEffect(() => {
@@ -437,6 +464,54 @@ export default function AccountSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* ================= YOUR DEVICES ================= */}
+      <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+          <ShieldCheck size={20} className="text-primary" />
+          <div>
+            <span className="text-sm font-bold text-slate-900 dark:text-white">Your devices</span>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              Trusted devices help reach verification level L1. Removing one asks for OTP again on it.
+            </p>
+          </div>
+        </div>
+
+        {devices.length === 0 ? (
+          <p className="text-xs text-slate-400">No devices bound yet — this browser binds automatically the next time you verify an OTP.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            {devices.map((d) => {
+              const isCurrent = d.deviceId === localStorage.getItem("vc_device_id");
+              const active = !d.revokedAt;
+              return (
+                <li key={d._id || d.deviceId} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {d.label || d.platform || "Device"}
+                      {isCurrent && <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">This device</span>}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {d.platform} · last seen {d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleDateString() : "—"}
+                      {!active && " · removed"}
+                    </p>
+                  </div>
+                  {active && (
+                    <button
+                      type="button"
+                      onClick={() => handleRevokeDevice(d.deviceId)}
+                      disabled={revokingId === d.deviceId}
+                      className="shrink-0 rounded-lg border border-red-200 px-3 py-1.5 text-[11px] font-semibold text-red-500 transition hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:hover:bg-red-950/30"
+                    >
+                      {revokingId === d.deviceId ? "Removing…" : "Remove"}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
 
       {/* ================= SIGN OUT ================= */}
       <div className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">

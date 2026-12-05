@@ -1,4 +1,8 @@
 import { financeService } from "./index.js";
+import FinancialAccount from "../../models/FinancialAccount.js";
+import FinancialTransaction from "../../models/FinancialTransaction.js";
+import LedgerEntry from "../../models/LedgerEntry.js";
+import ContributionPayment from "../../models/ContributionPayment.js";
 import financeReportsService from "./financeReports.service.js";
 import Chama from "../../models/Chama.js";
 import ContributionGroup from "../../models/ContributionGroup.js";
@@ -39,6 +43,13 @@ import {
   listSessions as listReconciliationSessions,
   getSessionDetail as getReconciliationSessionDetail
 } from "./bankReconciliation.service.js";
+import { importStatement as importBankStatement } from "./bankStatementImport.service.js";
+import {
+  listUnmatchedPaymentsForChama,
+  assignUnmatchedPaymentToMember,
+} from "../mpesaC2b/index.js";
+import { createAuditLog, AUDIT_SCOPE_TYPES } from "../../services/audit.service.js";
+import { AUDIT_ACTIONS } from "../../constants/audit.constants.js";
 
 async function resolveWorkspace(req) {
   const { workspaceId } = req.params;
@@ -261,6 +272,72 @@ export async function getFinanceTransactions(req, res, next) {
         can_toggle: hasMembership && (permScope === "all" || MEMBERS_MAY_VIEW_CHAMA_TRANSACTIONS),
       },
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Single-record reads backing the detail drawers on the books pages.
+// Same permission gates as the list endpoints; the transaction detail
+// additionally honours the member "own vs chama" split so a plain
+// member can't open someone else's transaction by id.
+export async function getFinanceAccount(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    const account = await FinancialAccount.findOne({
+      _id: req.params.accountId,
+      owner_type: ownerType,
+      owner_id: workspaceId,
+    });
+    if (!account) throw new AppError("Account not found", 404);
+    res.json({ success: true, data: account });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getFinanceTransaction(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    const transaction = await FinancialTransaction.findOne({
+      _id: req.params.transactionId,
+      owner_type: ownerType,
+      owner_id: workspaceId,
+    });
+    if (!transaction) throw new AppError("Transaction not found", 404);
+
+    if (ownerType !== "Business" && req.permissionResult?.scope !== "all" && req.membership?._id) {
+      const ownPayment = await ContributionPayment.findOne({
+        owner_type: ownerType,
+        owner_id: workspaceId,
+        participant_type: "ChamaMembership",
+        participant_id: req.membership._id,
+        financial_transaction_id: transaction._id,
+      }).select("_id").lean();
+      if (!ownPayment) throw new AppError("Transaction not found", 404);
+    }
+
+    res.json({ success: true, data: transaction });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getLedgerEntry(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    const entry = await LedgerEntry.findOne({
+      _id: req.params.entryId,
+      owner_type: ownerType,
+      owner_id: workspaceId,
+    })
+      .populate("account_id")
+      .populate({
+        path: "transaction_id",
+        select: "transaction_type reference description status createdAt",
+      });
+    if (!entry) throw new AppError("Ledger entry not found", 404);
+    res.json({ success: true, data: entry });
   } catch (error) {
     next(error);
   }
@@ -720,6 +797,37 @@ export async function addReconciliationLinesHandler(req, res, next) {
   }
 }
 
+// Import a bank statement CSV (Equity / KCB / Co-op / generic) straight
+// into an in-progress session. Body: { bank?, csv }.
+export async function importReconciliationStatementHandler(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    const { bank, csv } = req.body || {};
+
+    const result = await importBankStatement({
+      ownerType,
+      ownerId: workspaceId,
+      sessionId: req.params.sessionId,
+      bank: typeof bank === "string" ? bank : "auto",
+      csv
+    });
+
+    res.json({
+      success: true,
+      message: `${result.imported} statement line(s) imported`,
+      data: {
+        session: result.session,
+        imported: result.imported,
+        skipped: result.skipped,
+        skippedRows: result.skippedRows,
+        format: result.format
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function autoMatchReconciliationHandler(req, res, next) {
   try {
     const { ownerType, workspaceId } = await resolveWorkspace(req);
@@ -838,4 +946,62 @@ export async function withdrawProfitWalletController(req, res, next) {
     const entry = await withdrawFromChamaProfitWallet(workspaceId, req.membership._id, phone, req.body.amount);
     res.status(202).json({ success: true, message: "M-Pesa withdrawal submitted", data: { entry } });
   } catch (error) { next(error); }
+}
+
+// ============================================================
+// UNMATCHED MPESA PAYMENTS (C2B queue)
+// ============================================================
+//
+// Payments that arrived on the Paybill with an account number we
+// couldn't parse. Scoped to payments paid from phones belonging to
+// THIS chama's members; assignment requires a recorded reason and is
+// audit-logged.
+
+export async function listUnmatchedMpesaPaymentsHandler(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    if (ownerType !== "Chama") throw new AppError("Unmatched M-Pesa payments are only tracked for chamas", 400);
+
+    const payments = await listUnmatchedPaymentsForChama({
+      chamaId: workspaceId,
+      limit: Number(req.query.limit) || 100,
+    });
+    res.json({ success: true, data: payments });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function assignUnmatchedMpesaPaymentHandler(req, res, next) {
+  try {
+    const { ownerType, workspaceId } = await resolveWorkspace(req);
+    if (ownerType !== "Chama") throw new AppError("Unmatched M-Pesa payments are only tracked for chamas", 400);
+
+    const record = await assignUnmatchedPaymentToMember({
+      c2bPaymentId: req.params.paymentId,
+      chamaId: workspaceId,
+      membershipId: req.body.membershipId,
+      reason: req.body.reason,
+      actorId: req.user._id,
+    });
+
+    await createAuditLog({
+      actorUserId: req.user._id,
+      scopeType: AUDIT_SCOPE_TYPES.CHAMA,
+      chamaId: workspaceId,
+      action: AUDIT_ACTIONS.UNMATCHED_PAYMENT_ASSIGNED,
+      resourceType: 'C2bPayment',
+      resourceId: record._id,
+      after: {
+        mpesa_receipt_number: record.mpesa_receipt_number,
+        amount: record.amount?.toString?.() ?? record.amount,
+        assigned_membership_id: record.matched_membership_id,
+        reason: record.resolution_reason,
+      },
+    }).catch(() => null);
+
+    res.json({ success: true, message: "Payment assigned to member", data: record });
+  } catch (error) {
+    next(error);
+  }
 }

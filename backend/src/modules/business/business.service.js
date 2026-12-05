@@ -28,6 +28,7 @@ import {
 import User from "../../models/User.js";
 import { formatPhone } from "../../utils/phone.js";
 import mpesaService from "../../payment/providers/mpesa/mpesa.service.js";
+import { sendB2cPayout } from "../../services/b2cPayout.service.js";
 import { recordExpense as recordChamaAssetExpense, recordIncome as recordChamaAssetIncome } from "../chamaAssets/index.js";
 import { sendBusinessReceiptEmail } from "../../services/notifications/email.service.js";
 import { getIO } from "../realtime/index.js";
@@ -778,13 +779,21 @@ export async function initiateCustomerPayout(businessId, user, data) {
   });
 
   try {
-    const payout = await mpesaService.initiateB2cPayment({
+    // Idempotent B2C — the transaction id is the idempotency key, so a
+    // retry after a timeout can't double-pay the customer. Businesses
+    // aren't chama-scoped, so the payee cooling-off watch doesn't apply.
+    const payout = await sendB2cPayout({
+      idempotencyKey: `business-payout-${transaction._id}-${String(data.phoneNumber).replace(/\D/g, "").slice(-9)}`,
+      resourceType: "BUSINESS_PAYOUT",
+      resourceId: transaction._id,
       amount: data.amount,
       phoneNumber: data.phoneNumber,
       remarks: data.description || `Payment from ${business.name}`,
       occasion: data.externalReference || "Business payout",
+      initiatedBy: getUserId(user),
+      enforcePayeeWatch: false,
     });
-    transaction.external_reference = payout.conversationId || transaction.external_reference;
+    transaction.external_reference = payout.conversation_id || transaction.external_reference;
     await transaction.save();
     return { transaction, payout };
   } catch (error) {
@@ -1046,6 +1055,160 @@ export async function getBusinessAccounts(businessId, user) {
   const ownerType = business.isGroup ? "ContributionGroup" : "Business";
   const accountsMap = await ensureBusinessAccounts(business._id, getUserId(user), ownerType);
   return Object.values(accountsMap);
+}
+
+// Custom (non-system) ledger accounts a business adds on top of the
+// auto-provisioned chart — e.g. a second till, a petty-cash tin, a
+// dedicated savings pocket. System accounts are created by
+// ensureBusinessAccounts and can't be duplicated here.
+export async function createBusinessAccount(businessId, user, data = {}) {
+  const business = await getOwnedBusiness(businessId, user, { write: true });
+  const ownerType = business.isGroup ? "ContributionGroup" : "Business";
+  await ensureBusinessAccounts(business._id, getUserId(user), ownerType);
+
+  const name = String(data.name || "").trim();
+  if (name.length < 2 || name.length > 100) {
+    const error = new Error("Account name must be between 2 and 100 characters");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const ACCOUNT_TYPES = ["asset", "liability", "equity", "income", "expense"];
+  const accountType = String(data.account_type || data.accountType || "").toLowerCase();
+  if (!ACCOUNT_TYPES.includes(accountType)) {
+    const error = new Error(`account_type must be one of: ${ACCOUNT_TYPES.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const normalBalance = String(data.normal_balance || data.normalBalance || "").toLowerCase();
+  if (!["debit", "credit"].includes(normalBalance)) {
+    const error = new Error("normal_balance must be 'debit' or 'credit'");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const CATEGORIES = ["cash", "bank", "mpesa", "mobile_money", "receivable", "payable", "contribution", "loan", "payout", "welfare", "savings", "income", "expense", "equity", "clearing", "other"];
+  const accountCategory = CATEGORIES.includes(data.account_category) ? data.account_category : "other";
+
+  let accountCode = data.account_code || data.accountCode || null;
+  if (accountCode) {
+    accountCode = String(accountCode).trim().toUpperCase().slice(0, 20);
+    if (!/^[A-Z0-9_-]+$/.test(accountCode)) {
+      const error = new Error("account_code may only contain letters, numbers, '-' and '_'");
+      error.statusCode = 400;
+      throw error;
+    }
+    const clash = await FinancialAccount.findOne({ owner_type: ownerType, owner_id: business._id, account_code: accountCode }).select("_id").lean();
+    if (clash) {
+      const error = new Error(`Account code ${accountCode} is already in use`);
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
+  const account = await FinancialAccount.create({
+    owner_type: ownerType,
+    owner_id: business._id,
+    name,
+    account_code: accountCode,
+    account_type: accountType,
+    normal_balance: normalBalance,
+    account_category: accountCategory,
+    currency: business.currency || "KES",
+    description: String(data.description || "").trim().slice(0, 500) || undefined,
+    is_system_account: false,
+    created_by: getUserId(user),
+  });
+  return account;
+}
+
+// Business reports — read-only aggregations over BusinessTransaction,
+// the same table the Sales/Expenses pages list. `type` picks the report:
+//   sales       completed sales in the window, totals + per-channel split
+//   expenses    expense entries in the window, totals + per-channel split
+//   profit-loss revenue vs expense totals and net for the window
+// Optional query params: date_from / date_to (YYYY-MM-DD), inclusive.
+export async function getBusinessReport(businessId, user, type, { dateFrom, dateTo } = {}) {
+  const business = await getOwnedBusiness(businessId, user, { permission: "reports.view" });
+
+  const REPORT_TYPES = ["sales", "expenses", "profit-loss"];
+  if (!REPORT_TYPES.includes(type)) {
+    const error = new Error(`Unknown report type "${type}". Expected one of: ${REPORT_TYPES.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const range = {};
+  if (dateFrom) {
+    const from = new Date(dateFrom);
+    if (Number.isNaN(from.getTime())) {
+      const error = new Error("date_from must be a valid date");
+      error.statusCode = 400;
+      throw error;
+    }
+    range.$gte = from;
+  }
+  if (dateTo) {
+    const to = new Date(dateTo);
+    if (Number.isNaN(to.getTime())) {
+      const error = new Error("date_to must be a valid date");
+      error.statusCode = 400;
+      throw error;
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateTo))) to.setUTCHours(23, 59, 59, 999);
+    range.$lte = to;
+  }
+
+  const baseQuery = { business_id: business._id };
+  if (Object.keys(range).length) baseQuery.createdAt = range;
+
+  const sumByChannel = (rows) =>
+    rows.reduce((acc, row) => {
+      const channel = row.payment_channel || "other";
+      acc[channel] = (acc[channel] || 0) + Number(row.amount || 0);
+      return acc;
+    }, {});
+
+  if (type === "profit-loss") {
+    const [salesRows, expenseRows] = await Promise.all([
+      BusinessTransaction.find({ ...baseQuery, type: "sale", status: "completed" }).select("amount payment_channel").lean(),
+      BusinessTransaction.find({ ...baseQuery, type: "expense" }).select("amount payment_channel").lean(),
+    ]);
+    const totalSales = salesRows.reduce((s, r) => s + Number(r.amount || 0), 0);
+    const totalExpenses = expenseRows.reduce((s, r) => s + Number(r.amount || 0), 0);
+    return {
+      type,
+      period: { date_from: dateFrom || null, date_to: dateTo || null },
+      totals: {
+        revenue: totalSales,
+        expenses: totalExpenses,
+        net_profit: totalSales - totalExpenses,
+        sale_count: salesRows.length,
+        expense_count: expenseRows.length,
+      },
+      by_channel: { sales: sumByChannel(salesRows), expenses: sumByChannel(expenseRows) },
+    };
+  }
+
+  const txType = type === "sales" ? "sale" : "expense";
+  const query = { ...baseQuery, type: txType };
+  if (txType === "sale") query.status = "completed";
+
+  const transactions = await BusinessTransaction.find(query)
+    .populate("rental_listing_id", "title listing_type")
+    .sort({ createdAt: -1 })
+    .limit(500)
+    .lean();
+
+  return {
+    type,
+    period: { date_from: dateFrom || null, date_to: dateTo || null },
+    count: transactions.length,
+    total: transactions.reduce((s, t) => s + Number(t.amount || 0), 0),
+    by_channel: sumByChannel(transactions),
+    transactions,
+  };
 }
 
 /**

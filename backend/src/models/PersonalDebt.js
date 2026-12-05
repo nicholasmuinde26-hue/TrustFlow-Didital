@@ -10,6 +10,9 @@ import mongoose from 'mongoose';
 
 export const DEBT_DIRECTIONS = ['borrowed', 'lent'];
 export const DEBT_STATUSES = ['active', 'settled', 'written_off'];
+// Record state machine for shared IOUs: draft (private) → shared (link sent)
+// → acknowledged | disputed. Financial `status` above is separate.
+export const DEBT_SHARE_STATES = ['draft', 'shared', 'acknowledged', 'disputed'];
 
 const personalDebtSchema = new mongoose.Schema(
   {
@@ -39,6 +42,22 @@ const personalDebtSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    // Normalised phone (digits, 254…) used to match counterpartyUserId and
+    // to deliver share links / reminder SMS.
+    counterpartyPhone: { type: String, default: null, index: true },
+    shareState: {
+      type: String,
+      enum: DEBT_SHARE_STATES,
+      default: 'draft',
+      index: true,
+    },
+    disputedAt: { type: Date, default: null },
+    disputeNote: { type: String, trim: true, maxlength: 500, default: null },
+    // Debt-level SMS bookkeeping: total SMS sent (link + reminders +
+    // regenerations) and which reminder milestones already fired.
+    iouSmsCount: { type: Number, default: 0, min: 0 },
+    iouReminderCount: { type: Number, default: 0, min: 0 },
+    iouRemindersSent: { type: [String], default: [] },
     principal: { type: mongoose.Schema.Types.Decimal128, required: true, min: 0 },
     outstanding: { type: mongoose.Schema.Types.Decimal128, required: true, min: 0 },
     currency: { type: String, default: 'KES', uppercase: true, trim: true },

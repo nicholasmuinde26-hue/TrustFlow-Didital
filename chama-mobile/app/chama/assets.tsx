@@ -11,6 +11,7 @@ import { LoadingSkeleton } from '../../src/components/LoadingSkeleton';
 import EmptyState from '../../src/components/EmptyState';
 import ContinueOnWebCard from '../../src/components/ContinueOnWebCard';
 import { Card, colors, formatKes, Screen, themedSheet } from '../../src/components/ui';
+import { StatusPill } from '../../src/components/kit';
 import { useWorkspace } from '../../src/workspace/WorkspaceContext';
 import { useChamaAssets, usePortfolioDashboard } from '../../src/features/assets/hooks';
 import { ChamaAsset } from '../../src/features/assets/api';
@@ -117,9 +118,7 @@ export default function AssetsScreen() {
                   {a.current_valuation?.amount != null && (
                     <Text style={styles.rowAmount}>{formatKes(a.current_valuation.amount)}</Text>
                   )}
-                  <View style={[styles.chip, { backgroundColor: colors.green + '18' }]}>
-                    <Text style={[styles.chipText, { color: colors.green }]}>{a.status}</Text>
-                  </View>
+                  <StatusPill label={a.status} tone={a.status === 'active' ? 'green' : 'amber'} />
                 </View>
               </View>
             </Card>
@@ -148,7 +147,5 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'flex-start' },
   rowTitle: { fontSize: 15, fontWeight: '700', color: c.ink },
   rowSub: { fontSize: 12, color: c.muted, marginTop: 2 },
-  rowAmount: { fontSize: 14, fontWeight: '800', color: c.ink },
-  chip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  chipText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  rowAmount: { fontSize: 14, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
 }));

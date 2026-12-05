@@ -53,9 +53,13 @@ async function loadPreference() {
   loaded = true;
   try {
     const stored = await SecureStore.getItemAsync(STORAGE_KEY);
+    // "Hide balances by default" (Settings > Security) skips restoring a
+    // previously revealed state — balances stay masked until re-unlocked.
+    const prefsRaw = await SecureStore.getItemAsync('app_preferences').catch(() => null);
+    const alwaysMask = prefsRaw ? Boolean((JSON.parse(prefsRaw) as any)?.maskBalancesDefault) : false;
     // Remember the choice, but never auto-reveal without this session's
     // biometric unlock — the device may have been handed to someone else.
-    if (stored === '1' && sessionUnlocked) setRevealed(true);
+    if (stored === '1' && sessionUnlocked && !alwaysMask) setRevealed(true);
   } catch { /* stay masked */ }
 }
 

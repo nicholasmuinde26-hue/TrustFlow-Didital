@@ -81,12 +81,14 @@ export const WORKSPACE_MODULES = Object.freeze({
     label: 'Savings',
     group: 'money',
     requires: ['contributions'],
+    incompatible_with: ['burial_welfare'],
     description: 'Free-will member savings.',
   },
   savings_shareout: {
     label: 'Savings share-out',
     group: 'money',
     requires: ['savings'],
+    incompatible_with: ['burial_welfare'],
     description: 'Policy-driven division of savings back to members.',
   },
   mgr: {
@@ -105,6 +107,7 @@ export const WORKSPACE_MODULES = Object.freeze({
     label: 'Member withdrawals',
     group: 'money',
     requires: ['savings'],
+    incompatible_with: ['burial_welfare'],
     description: 'Member withdrawal requests and policies.',
   },
 
@@ -113,6 +116,7 @@ export const WORKSPACE_MODULES = Object.freeze({
     label: 'Loans',
     group: 'lending',
     requires: ['finance_core'],
+    incompatible_with: ['burial_welfare'],
     description: 'Member loans, guarantors, approvals and repayments.',
   },
 
@@ -231,6 +235,40 @@ export const WORKSPACE_MODULES = Object.freeze({
     requires: ['finance_core'],
     description: 'Fundraising drives.',
   },
+
+  // ---- features that were always on before the catalog existed -----------
+  // These used to be ungated: every route worked for every chama. They are
+  // catalog keys now so admins can switch them off like anything else.
+  fines: {
+    label: 'Fines',
+    group: 'money',
+    requires: ['contributions'],
+    description: 'Issue and track member fines, including fine share-outs.',
+  },
+  ussd: {
+    label: 'USSD channel',
+    group: 'governance',
+    requires: ['contributions'],
+    description: 'Let members check balances and pay by dialling a USSD code.',
+  },
+  ai_assistant: {
+    label: 'AI assistant',
+    group: 'governance',
+    requires: ['finance_core'],
+    description: 'In-app assistant for insights, suggestions and questions about the workspace.',
+  },
+  marketplace: {
+    label: 'Marketplace storefront',
+    group: 'portfolio',
+    requires: ['businesses'],
+    description: 'List chama business products and services on the public marketplace.',
+  },
+  year_end: {
+    label: 'Year-end closing',
+    group: 'compliance',
+    requires: ['finance_core'],
+    description: 'Close a financial year and roll balances into the next one.',
+  },
 });
 
 export const MODULE_KEYS = Object.freeze(Object.keys(WORKSPACE_MODULES));
@@ -239,7 +277,20 @@ export const LOCKED_MODULE_KEYS = Object.freeze(
 );
 
 const without = (keys) => MODULE_KEYS.filter((key) => !keys.includes(key));
-const only = (keys) => [...new Set([...LOCKED_MODULE_KEYS, ...keys])];
+
+// Modules that were ungated before the catalog existed: every route worked
+// for every workspace back then, so presets keep them on and admins can
+// still switch them off module by module. The marketplace only makes sense
+// where the workspace can run businesses.
+const LATE_CATALOG_KEYS = ['fines', 'ussd', 'ai_assistant', 'year_end'];
+const only = (keys) => [
+  ...new Set([
+    ...LOCKED_MODULE_KEYS,
+    ...keys,
+    ...LATE_CATALOG_KEYS,
+    ...(keys.includes('businesses') ? ['marketplace'] : []),
+  ]),
+];
 const GENERAL_MODULES = ['contributions', 'savings', 'savings_shareout', 'mgr', 'payouts', 'withdrawals', 'loans', 'assets', 'businesses', 'property_leases', 'meetings', 'polls', 'announcements', 'chat', 'trust', 'officials', 'disputes'];
 
 /**
@@ -434,6 +485,7 @@ export function buildWorkspaceConfig({
   terminology = { workspace: 'Chama' },
   assetTypes = null,
   configuredBy = null,
+  templateVersion = null,
 } = {}) {
   const normalizedPreset = PRESET_KEYS.includes(preset) ? preset : 'custom';
   const keys = withLocked(toEnabledKeys(enabled ?? WORKSPACE_PRESETS[normalizedPreset]?.modules ?? []));
@@ -445,10 +497,44 @@ export function buildWorkspaceConfig({
     terminology: terminology || { workspace: 'Chama' },
     asset_types: Array.isArray(assetTypes) ? assetTypes : undefined,
     version: 1,
+    template_version: templateVersion ?? null,
     configured_by: configuredBy,
     configured_at: new Date(),
   };
 }
+
+/**
+ * Catalog keys introduced after workspace_config existed. They were ungated
+ * (always on) for every workspace back then, so a stored config or legacy
+ * preset that predates them resolves them as enabled rather than silently
+ * switching the feature off. An explicit flag - enabled or disabled -
+ * always wins.
+ */
+const LATE_RESOLUTION_KEYS = Object.freeze([...LATE_CATALOG_KEYS, 'marketplace']);
+
+const applyAbsentDefaults = (keys, presentKeys) => {
+  const enabled = new Set(keys);
+  for (const key of LATE_RESOLUTION_KEYS) {
+    if (presentKeys.has(key)) continue;
+    if (key === 'marketplace' && !enabled.has('businesses')) continue;
+    enabled.add(key);
+  }
+  return [...enabled];
+};
+
+/**
+ * Catalog-declared incompatibilities (e.g. lending and savings modules
+ * cannot coexist with burial cover). Replaces the old hardcoded burial
+ * filter - the burial preset simply never enables the excluded modules.
+ */
+const applyIncompatibilities = (keys) => {
+  const enabled = new Set(keys);
+  return keys.filter(
+    (key) => !(WORKSPACE_MODULES[key].incompatible_with || []).some(
+      (other) => other !== key && enabled.has(other)
+    )
+  );
+};
 
 /**
  * The enabled module keys for a chama document (or lean object).
@@ -457,19 +543,19 @@ export function buildWorkspaceConfig({
  * run yet) resolves from its chama_type, so the app keeps working unchanged.
  */
 export function getEnabledModules(chama) {
-  const isBurial = ['burial', 'burial_welfare'].includes(chama?.chama_type)
-    || ['burial', 'burial_welfare'].includes(chama?.workspace_config?.preset);
-  const burialSafe = (keys) => isBurial
-    ? keys.filter((key) => !['loans', 'savings', 'savings_shareout', 'withdrawals'].includes(key))
-    : keys;
   const stored = chama?.workspace_config?.modules;
   if (stored && Object.keys(stored).length > 0) {
     // Mongoose Mixed may hand back a Map-like or plain object; toEnabledKeys copes.
     const plain = typeof stored.toObject === 'function' ? stored.toObject() : stored;
-    return withLocked(burialSafe(toEnabledKeys(plain)));
+    return withLocked(applyIncompatibilities(
+      applyAbsentDefaults(toEnabledKeys(plain), new Set(Object.keys(plain)))
+    ));
   }
   const presetKey = LEGACY_PRESET_BY_CHAMA_TYPE[chama?.chama_type] || 'standard';
-  return withLocked(burialSafe(LEGACY_MODULES_BY_PRESET[presetKey] || LEGACY_MODULES_BY_PRESET.standard));
+  const base = LEGACY_MODULES_BY_PRESET[presetKey] || LEGACY_MODULES_BY_PRESET.standard;
+  return withLocked(applyIncompatibilities(
+    applyAbsentDefaults(base, new Set(base))
+  ));
 }
 
 export const isModuleEnabled = (chama, moduleKey) => getEnabledModules(chama).includes(moduleKey);
@@ -498,6 +584,11 @@ export function validateModuleSelection(modules) {
     for (const needed of WORKSPACE_MODULES[key].requires) {
       if (!enabled.includes(needed)) {
         errors.push(`"${WORKSPACE_MODULES[key].label}" needs "${WORKSPACE_MODULES[needed].label}" to be enabled`);
+      }
+    }
+    for (const blocked of WORKSPACE_MODULES[key].incompatible_with || []) {
+      if (enabled.includes(blocked)) {
+        errors.push(`"${WORKSPACE_MODULES[key].label}" cannot be enabled together with "${WORKSPACE_MODULES[blocked].label}"`);
       }
     }
   }

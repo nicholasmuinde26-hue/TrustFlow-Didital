@@ -9,6 +9,7 @@ import PlatformInquiry from '../../models/PlatformInquiry.js';
 import { listUpcomingMeetings } from '../meetings/index.js';
 import Beneficiary from '../../models/Beneficiary.js';
 import BurialChamaProfile from '../../models/BurialChamaProfile.js';
+import { BurialChamaService } from '../burialChama/index.js';
 import ContributionPayment from '../../models/ContributionPayment.js';
 import ChamaMeetingRecord from '../../models/ChamaMeetingRecord.js';
 import { listLatestApprovedForWorkspace } from '../announcements/index.js';
@@ -20,6 +21,8 @@ import { toDecimal } from '../../shared/decimal.js';
 import { applyForLoan } from '../loans/index.js';
 import { getMemberLoanSummary } from '../loans/index.js';
 import { getCurrentPayout } from '../payout/index.js';
+import * as PersonalService from '../personal/personal.service.js';
+import { isMinorUser } from '../verification/verification.service.js';
 import { isModuleEnabled } from '../../constants/workspaceModules.constants.js';
 import { t, SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE } from './ussd.i18n.js';
 import { organizationLabel, organizationPlural, localizeOrganizationTerms } from '../../utils/organizationTerminology.js';
@@ -68,6 +71,7 @@ const MAX_ISSUE_LENGTH = 140;
 const MAX_LOAN_PURPOSE_LENGTH = 140;
 const MAX_USSD_TEXT_LENGTH = 300;
 const MAX_CONTRIBUTION_AMOUNT = 1_000_000;
+const MAX_PERSONAL_AMOUNT = 10_000_000;
 const MAX_LOAN_AMOUNT = 10_000_000;
 const MAX_LOAN_MONTHS = 120;
 const MAX_NAME_LENGTH = 60;
@@ -167,10 +171,10 @@ class UssdMenuService {
     const { lang, user } = ctx;
     const memberships = await this.activeMemberships(user);
 
+    // No chamas: Personal Space ("My Money") is the front door — it needs
+    // no workspace, so a solo user still gets a useful menu.
     if (memberships.length === 0) {
-      if (levels.length === 0) return this.con(t(lang, 'zero_chama'));
-      if (levels[0] === '1') return this.language(ctx, levels);
-      return this.invalid(ctx);
+      return this.personalMenu(ctx, levels);
     }
 
     let membership;
@@ -179,9 +183,18 @@ class UssdMenuService {
       membership = memberships[0];
       rest = levels;
     } else {
-      if (levels.length === 0) return this.chamaListScreen(ctx, memberships, t(lang, 'select_your_chama'));
-      membership = memberships[Number(levels[0]) - 1];
-      if (!membership) return this.invalid(ctx);
+      if (levels.length === 0) {
+        // The chama picker gets a final "My Money" line so multi-chama
+        // members can reach Personal Space without picking a chama.
+        const extra = `${memberships.length + 1}. ${t(lang, 'item_personal')}`;
+        return this.chamaListScreen(ctx, memberships, t(lang, 'select_your_chama'), extra);
+      }
+      const pick = Number(levels[0]);
+      membership = memberships[pick - 1];
+      if (!membership) {
+        if (pick === memberships.length + 1) return this.personalMenu(ctx, levels.slice(1));
+        return this.invalid(ctx);
+      }
       rest = levels.slice(1);
     }
 
@@ -189,26 +202,57 @@ class UssdMenuService {
   }
 
   /**
+   * USSD item -> workspace module(s) that must be enabled for it to appear.
+   * An item with several modules shows when ANY of them is on (e.g. "Goals &
+   * payout" still earns its keep on payout info alone). Items absent from
+   * this map are core - account, support, language, payment history - and
+   * always show.
+   */
+  static ITEM_MODULES = {
+    pay: ['contributions'],
+    loans: ['loans'],
+    news: ['meetings', 'announcements'],
+    goals: ['savings', 'payouts'],
+    beneficiaries: ['burial_welfare'],
+    cover: ['burial_welfare'],
+    claim: ['burial_welfare'],
+  };
+
+  /**
    * The menu lines for one chama, in order. This is the single place that
-   * decides what each chama type offers.
+   * decides what each chama type offers - built from the chama's enabled
+   * module list so a switched-off feature never reaches the phone.
    */
   static menuItemsFor(chama) {
+    const show = (item) => {
+      const required = this.ITEM_MODULES[item];
+      return !required || required.some((key) => isModuleEnabled(chama, key));
+    };
     if (chama?.chama_type === 'burial') {
-      return ['account', 'pay', 'payments', 'beneficiaries', 'claim', 'support', 'language'];
+      return ['account', 'pay', 'payments', 'beneficiaries', 'cover', 'claim', 'support', 'language']
+        .filter(show)
+        .concat('personal');
     }
     return [
       'account',
       'pay',
-      ...(isModuleEnabled(chama, 'loans') ? ['loans'] : []),
+      'loans',
       'news',
       'goals',
       'support',
       'language',
-    ];
+    ].filter(show).concat('personal');
   }
 
   static async chamaMenu(ctx, membership, rest) {
     const { lang } = ctx;
+
+    // The whole channel is a module too: a chama that switched USSD off
+    // gets one polite end-screen instead of a menu.
+    if (!isModuleEnabled(membership.chama_id, 'ussd')) {
+      return this.end(t(lang, 'ussd_disabled'));
+    }
+
     const items = this.menuItemsFor(membership.chama_id);
 
     if (rest.length === 0) {
@@ -227,9 +271,11 @@ class UssdMenuService {
       case 'news': return this.meetingsAndNews(ctx, membership);
       case 'goals': return this.goalsAndPayout(ctx, this.chamaIdOf(membership));
       case 'beneficiaries': return this.beneficiaries(ctx, membership);
+      case 'cover': return this.coverStatus(ctx, membership);
       case 'claim': return this.reportClaim(ctx, membership, rest);
       case 'support': return this.support(ctx, membership, rest);
       case 'language': return this.language(ctx, rest);
+      case 'personal': return this.personalMenu(ctx, rest.slice(1));
       default: return this.invalid(ctx);
     }
   }
@@ -354,13 +400,14 @@ class UssdMenuService {
     return (filter ? usable.filter(filter) : usable).slice(0, MAX_CHAMAS_SHOWN);
   }
 
-  static chamaListScreen(ctx, memberships, title) {
+  static chamaListScreen(ctx, memberships, title, extraLine = null) {
     const families = [...new Set(memberships.map((m) => m.chama_id?.organization_family || 'chama'))];
     const family = families.length === 1 ? families[0] : 'organization';
     const label = family === 'organization' ? 'organization' : organizationLabel(family);
     const plural = family === 'organization' ? 'organizations' : organizationPlural(label, family);
     const localizedTitle = localizeOrganizationTerms(title, label, plural);
     const lines = memberships.map((m, i) => `${i + 1}. ${shortName(m.chama_id?.name, ctx.lang)}`);
+    if (extraLine) lines.push(extraLine);
     return this.con(`${localizedTitle}\n${lines.join('\n')}`);
   }
 
@@ -653,6 +700,39 @@ class UssdMenuService {
   }
 
   /**
+   * Burial cover status — the feature-phone version of the app's "My Cover"
+   * card. Runs the same coverage assessment the app and the daily sweep use,
+   * so a USSD check can also trigger the status-change notification.
+   */
+  static async coverStatus(ctx, membership) {
+    const { lang } = ctx;
+    let coverage;
+    try {
+      coverage = await BurialChamaService.getMemberCoverage(membership._id, { includeDependants: false });
+    } catch (err) {
+      console.error('[ussd] cover check failed:', err?.message);
+      return this.end(t(lang, 'cover_failed'));
+    }
+
+    const labels = {
+      covered: t(lang, 'cover_covered'),
+      waiting_period: t(lang, 'cover_waiting', { d: coverage.days_remaining }),
+      at_risk: t(lang, 'cover_at_risk'),
+      out_of_good_standing: t(lang, 'cover_oos'),
+      lapsed: t(lang, 'cover_lapsed'),
+    };
+    const lines = [labels[coverage.status] || String(coverage.status)];
+    if (coverage.status === 'covered' && coverage.covered_since) {
+      lines.push(t(lang, 'cover_since', { d: fmtDate(coverage.covered_since) }));
+    }
+    if (Number(coverage.arrears_amount) > 0) {
+      lines.push(t(lang, 'cover_arrears', { a: kes(coverage.arrears_amount) }));
+    }
+    if (coverage.lapse_reason) lines.push(String(coverage.lapse_reason).slice(0, 80));
+    return this.end(`${t(lang, 't_cover')}\n${lines.join('\n')}`);
+  }
+
+  /**
    * Lets a member tell the officials about a death. It raises a high-priority
    * inquiry for them; the BurialCase itself (documents, eligibility,
    * committee review, payout) is still opened by an official in the app.
@@ -743,26 +823,42 @@ class UssdMenuService {
   // REGISTER  (unknown numbers only)
   // ------------------------------------------------------------------
 
+  /**
+   * Guest registration: name -> "18 or over?" -> account. The network has
+   * already authenticated the caller's number, so isPhoneVerified is set
+   * directly and no government ID is collected here — verification levels
+   * are earned later in the app (vouching, track record, optional ID).
+   *
+   * Path shape after the leading '1':
+   *   1            -> ask name
+   *   1*<name>     -> ask age
+   *   1*<name>*<1|2>  -> create (1 = 18+, 2 = under 18 -> guardian message)
+   * A multi-word name is levels[1..-2]; the last level is always the age
+   * answer, so a name ending in a bare "1"/"2" is the only ambiguous case.
+   */
   static async registerPhone(ctx, levels) {
     const { lang, user, phoneNumber } = ctx;
     if (user) return this.end(t(lang, 'already_registered'));
-    if (levels.length === 1) return this.con(t(lang, 'reg_id'));
+    if (levels.length === 1) return this.con(t(lang, 'reg_name'));
 
-    const idNumber = levels[1].trim();
-    if (idNumber.length < 4 || idNumber.length > 30) return this.end(t(lang, 'reg_bad_id'));
-
-    // An ID number is not proof of ownership: never let it attach a phone to
-    // (or duplicate) an existing account from an unauthenticated session.
-    const existing = await User.findOne({ id_number: idNumber }).select('_id').lean();
-    if (existing) return this.end(t(lang, 'reg_id_taken'));
-
-    if (levels.length === 2) return this.con(t(lang, 'reg_name'));
-
-    const name = levels.slice(2).join(' ').trim();
+    // length 2: the name was just submitted -> ask the age question.
+    // length 3+: name is everything between '1' and the age answer.
+    const name = levels.length === 2
+      ? levels[1].trim()
+      : levels.slice(1, -1).join(' ').trim();
     if (name.length < 2 || name.length > MAX_NAME_LENGTH) return this.end(t(lang, 'reg_bad_name'));
 
+    if (levels.length === 2) return this.con(t(lang, 'reg_age'));
+
+    const ageChoice = levels[levels.length - 1];
+    if (ageChoice !== '1' && ageChoice !== '2') return this.end(t(lang, 'reg_age_bad'));
+
+    // Under-18s don't get a self-serve account over USSD — a guardian must
+    // add them in the app (Junior flow), where consent can be recorded.
+    if (ageChoice === '2') return this.end(t(lang, 'reg_minor'));
+
     try {
-      await User.create({ name, phone: phoneNumber, id_number: idNumber, status: 'active', isPhoneVerified: true });
+      await User.create({ name, phone: phoneNumber, status: 'active', isPhoneVerified: true });
     } catch (err) {
       if (err.code === 11000) return this.end(t(lang, 'reg_exists'));
       console.error('[ussd] registration failed:', err?.message);
@@ -784,6 +880,227 @@ class UssdMenuService {
 
     await User.updateOne({ _id: ctx.user._id }, { $set: { ussd_language: chosen } });
     return this.end(t(chosen, 'lang_set'));
+  }
+
+  // ------------------------------------------------------------------
+  // MY MONEY  (Personal Space — works with zero chamas)
+  // ------------------------------------------------------------------
+  //
+  // Everything below reads/writes the caller's Personal Space through
+  // personal.service.js, so USSD entries land in the same collections the
+  // app and web use. Entries carry a `ussd-<session>-...` reference so a
+  // retried webhook can never double-post (the partial unique index on
+  // PersonalEntry enforces it).
+  //
+  // USSD_EXPENSE_CATS / USSD_INCOME_CATS are ordered short lists — the
+  // number the member presses indexes into them.
+
+  static USSD_EXPENSE_CATS = ['food', 'transport', 'rent', 'utilities', 'school_fees', 'health', 'other'];
+  static USSD_INCOME_CATS = ['salary', 'business', 'casual', 'other_income'];
+  static PERSONAL_MENU_ITEMS = ['month', 'expense', 'income', 'bills', 'goals', 'owed', 'language'];
+
+  static async personalMenu(ctx, rest) {
+    const { lang, user } = ctx;
+    // Junior (under-18) accounts can't use USSD — the app + guardian
+    // consent is their path. The network can't prove age, so the app
+    // record (birth year) decides.
+    if (await isMinorUser(user._id)) {
+      return this.con(t(lang, 'personal_minor'));
+    }
+    if (rest.length === 0) return this.con(t(lang, 'personal_menu'));
+
+    const key = this.PERSONAL_MENU_ITEMS[Number(rest[0]) - 1];
+    if (!key) return this.invalid(ctx);
+
+    switch (key) {
+      case 'month': return this.personalMonth(ctx);
+      case 'expense': return this.personalEntryFlow(ctx, rest, 'expense');
+      case 'income': return this.personalEntryFlow(ctx, rest, 'income');
+      case 'bills': return this.personalBills(ctx, rest);
+      case 'goals': return this.personalGoals(ctx, rest);
+      case 'owed': return this.personalOwed(ctx);
+      // levels[0] is the personal item number, levels[1] the language
+      // choice — the same shape language() already expects.
+      case 'language': return this.language(ctx, rest);
+      default: return this.invalid(ctx);
+    }
+  }
+
+  /** This month: income, spend, net — straight from the personal summary. */
+  static async personalMonth(ctx) {
+    const { lang, user } = ctx;
+    const summary = await PersonalService.getSummary(user._id);
+    const r = summary.recorded;
+    return this.end(
+      t(lang, 'pm_month', {
+        i: kes(r.monthIncome),
+        e: kes(r.monthExpense),
+        n: kes(r.monthIncome - r.monthExpense),
+      })
+    );
+  }
+
+  /**
+   * Add expense / add income. Path: [item, amount, category, confirm].
+   * The reference embeds sessionId + amount + category, so a retried
+   * webhook replays to the same entry instead of duplicating it.
+   */
+  static async personalEntryFlow(ctx, rest, kind) {
+    const { lang, user, sessionId } = ctx;
+    const isExpense = kind === 'expense';
+    const cats = isExpense ? this.USSD_EXPENSE_CATS : this.USSD_INCOME_CATS;
+
+    if (rest.length === 1) return this.con(t(lang, isExpense ? 'pm_exp_amount' : 'pm_inc_amount'));
+
+    const amount = Number(rest[1]);
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_PERSONAL_AMOUNT) {
+      return this.end(t(lang, 'bad_amount'));
+    }
+
+    if (rest.length === 2) {
+      const lines = cats.map((c, i) => `${i + 1}. ${t(lang, `pm_cat_${c}`)}`);
+      return this.con(`${t(lang, isExpense ? 'pm_exp_cat' : 'pm_inc_cat')}\n${lines.join('\n')}`);
+    }
+
+    const category = cats[Number(rest[2]) - 1];
+    if (!category) return this.invalid(ctx);
+    const catLabel = t(lang, `pm_cat_${category}`);
+
+    if (rest.length === 3) {
+      return this.con(t(lang, isExpense ? 'pm_confirm_exp' : 'pm_confirm_inc', { a: kes(amount), c: catLabel }));
+    }
+    if (rest[3] === '2') return this.end(t(lang, 'cancelled'));
+    if (rest[3] !== '1') return this.invalid(ctx);
+
+    try {
+      const entry = await PersonalService.createEntry(user._id, {
+        entryType: kind,
+        category,
+        amount,
+        origin: 'ussd',
+        reference: `ussd-${sessionId}-${isExpense ? 'e' : 'i'}-${amount}-${category}`,
+      });
+      if (entry.duplicate) return this.end(t(lang, 'pm_dup'));
+      return this.end(t(lang, 'pm_saved', { a: kes(amount) }));
+    } catch (err) {
+      if (err?.statusCode && err.statusCode < 500 && err.message) return this.end(String(err.message).slice(0, 160));
+      console.error('[ussd] personal entry failed:', err?.message);
+      return this.end(t(lang, 'error'));
+    }
+  }
+
+  /** Bills due: numbered list, reply with a number to mark it paid. */
+  static async personalBills(ctx, rest) {
+    const { lang, user, phoneNumber, sessionId } = ctx;
+    const bills = (await PersonalService.listObligations(user._id, { upcoming: true })).slice(0, 8);
+
+    if (rest.length === 1 || Number(rest[1]) === 0) {
+      if (!bills.length) return this.end(t(lang, 'pm_bills_none'));
+      const lines = bills.map((b, i) => `${i + 1}. ${String(b.title).slice(0, 18)} KES ${kes(b.amount)} ${fmtDate(b.dueDate)}`);
+      return this.con(`${t(lang, 'pm_bills_head')}\n${lines.join('\n')}\n${t(lang, 'pm_bill_pick')}`);
+    }
+
+    const bill = bills[Number(rest[1]) - 1];
+    if (!bill) return this.invalid(ctx);
+
+    // claimOnce guards the recurring-bill respawn against webhook retries.
+    if (!(await this.claimOnce(sessionId, phoneNumber, `pm_bill_${bill._id}`))) {
+      return this.end(t(lang, 'already_done'));
+    }
+    try {
+      await PersonalService.markObligationPaid(user._id, bill._id);
+    } catch (err) {
+      await this.releaseClaim(sessionId, `pm_bill_${bill._id}`);
+      console.error('[ussd] bill mark-paid failed:', err?.message);
+      return this.end(t(lang, 'error'));
+    }
+    return this.end(t(lang, 'pm_bill_paid', { t: String(bill.title).slice(0, 24) }));
+  }
+
+  /** Goals: numbered list, pick one, enter an amount, confirm. */
+  static async personalGoals(ctx, rest) {
+    const { lang, user, sessionId } = ctx;
+    const goals = await PersonalService.listGoals(user._id, { status: 'active' });
+
+    if (rest.length === 1 || Number(rest[1]) === 0) {
+      if (!goals.length) return this.end(t(lang, 'pm_goals_none'));
+      const lines = goals.slice(0, 8).map((g, i) => `${i + 1}. ${String(g.name).slice(0, 16)} KES ${kes(g.savedAmount)}/${kes(g.targetAmount)}`);
+      return this.con(`${t(lang, 'pm_goals_head')}\n${lines.join('\n')}\n${t(lang, 'pm_goal_pick')}`);
+    }
+
+    const goal = goals.slice(0, 8)[Number(rest[1]) - 1];
+    if (!goal) return this.invalid(ctx);
+    const name = String(goal.name).slice(0, 20);
+
+    if (rest.length === 2) return this.con(t(lang, 'pm_goal_amount', { n: name }));
+
+    const amount = Number(rest[2]);
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_PERSONAL_AMOUNT) {
+      return this.end(t(lang, 'bad_amount'));
+    }
+    if (rest.length === 3) return this.con(t(lang, 'pm_goal_confirm', { a: kes(amount), n: name }));
+    if (rest[3] === '2') return this.end(t(lang, 'cancelled'));
+    if (rest[3] !== '1') return this.invalid(ctx);
+
+    try {
+      // Goal contributions are income entries tagged with goalId — the
+      // service writes the goal progress + contribution ledger rows.
+      const entry = await PersonalService.createEntry(user._id, {
+        entryType: 'income',
+        category: 'savings',
+        amount,
+        goalId: goal._id,
+        origin: 'ussd',
+        reference: `ussd-${sessionId}-g-${goal._id}-${amount}`,
+      });
+      if (entry.duplicate) return this.end(t(lang, 'pm_dup'));
+      return this.end(t(lang, 'pm_goal_done', { a: kes(amount), n: name }));
+    } catch (err) {
+      if (err?.statusCode && err.statusCode < 500 && err.message) return this.end(String(err.message).slice(0, 160));
+      console.error('[ussd] goal contribution failed:', err?.message);
+      return this.end(t(lang, 'error'));
+    }
+  }
+
+  /** Money owed: "I owe" and "owed to me" in one short screen. */
+  static async personalOwed(ctx) {
+    const { lang, user } = ctx;
+    const [mine, withMe] = await Promise.all([
+      PersonalService.listDebts(user._id, { status: 'active' }),
+      PersonalService.listDebtsWithMe(user._id),
+    ]);
+
+    const open = (d) => Number(d.outstanding) > 0;
+    // My debts: 'borrowed' = I owe, 'lent' = owed to me.
+    // Counterparty view flips: directionFromMyView 'borrowed' = I owe them.
+    const iOwe = [
+      ...mine.filter((d) => d.direction === 'borrowed' && open(d)),
+      ...withMe.filter((d) => d.directionFromMyView === 'borrowed' && open(d)),
+    ];
+    const owedToMe = [
+      ...mine.filter((d) => d.direction === 'lent' && open(d)),
+      ...withMe.filter((d) => d.directionFromMyView === 'lent' && open(d)),
+    ];
+
+    if (!iOwe.length && !owedToMe.length) return this.end(t(lang, 'pm_no_owed'));
+
+    const lines = [t(lang, 'pm_owed_head')];
+    let n = 0;
+    if (iOwe.length) {
+      lines.push(t(lang, 'pm_i_owe'));
+      for (const d of iOwe.slice(0, 5)) {
+        n += 1;
+        lines.push(`${n}. ${String(d.counterparty || '?').slice(0, 16)} KES ${kes(d.outstanding)}`);
+      }
+    }
+    if (owedToMe.length) {
+      lines.push(t(lang, 'pm_owed_to_me'));
+      for (const d of owedToMe.slice(0, 5)) {
+        n += 1;
+        lines.push(`${n}. ${String(d.counterparty || '?').slice(0, 16)} KES ${kes(d.outstanding)}`);
+      }
+    }
+    return this.end(lines.join('\n'));
   }
 
   // ------------------------------------------------------------------

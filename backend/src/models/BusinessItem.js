@@ -8,6 +8,11 @@ const businessItemSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    // Denormalized owning chama (copied from the parent Business) so module
+    // gating is a single-field check. Backfilled by
+    // src/scripts/backfillMarketplaceOwnership.js; drift is fixed by the
+    // nightly marketplace suspension reconciliation job.
+    owner_chama_id: { type: mongoose.Schema.Types.ObjectId, ref: "Chama", default: null, index: true },
     name: { type: String, required: true, trim: true, maxlength: 160 },
     sku: { type: String, trim: true, default: "" },
     barcode: { type: String, trim: true, default: "", index: true },
@@ -33,5 +38,14 @@ const businessItemSchema = new mongoose.Schema(
 
 businessItemSchema.index({ business_id: 1, visible_online: 1 });
 businessItemSchema.index({ business_id: 1, category: 1 });
+
+// Populate owner_chama_id from the parent business on create. Only runs
+// for new docs - later drift is repaired by the backfill script / nightly
+// reconciliation job rather than a query on every save.
+businessItemSchema.pre("save", async function () {
+  if (!this.isNew || this.owner_chama_id) return;
+  const business = await mongoose.model("Business").findById(this.business_id).select("owner_chama_id owner_type owner_id").lean();
+  this.owner_chama_id = business?.owner_chama_id || (business?.owner_type === "chama" ? business.owner_id : null);
+});
 
 export default mongoose.models.BusinessItem || mongoose.model("BusinessItem", businessItemSchema);

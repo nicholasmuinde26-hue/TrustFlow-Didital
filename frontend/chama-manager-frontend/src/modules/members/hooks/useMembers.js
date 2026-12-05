@@ -48,6 +48,21 @@ export function useAddMember(type, workspaceId) {
   });
 }
 
+// Bulk onboarding from a CSV — Chama workspaces only. Returns the
+// per-row report ({ total, added, failed, results }) so the caller can
+// show exactly which rows need fixing.
+export function useBulkImportMembers(type, workspaceId) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload) => membersService.bulkImport(type, workspaceId, payload),
+
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: membersKey(workspaceId) });
+    },
+  });
+}
+
 export function useUpdateMemberRole(type, workspaceId) {
   const queryClient = useQueryClient();
 

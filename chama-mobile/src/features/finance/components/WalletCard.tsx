@@ -224,6 +224,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     fontSize: 32,
     fontWeight: '900',
     letterSpacing: -0.5,
+    fontVariant: ['tabular-nums'],
   },
   pendingChip: {
     flexDirection: 'row',
@@ -265,6 +266,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   actionsRow: {
     flexDirection: 'row',

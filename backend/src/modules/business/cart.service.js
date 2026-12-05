@@ -1,5 +1,7 @@
 import ShoppingCart from "../../models/ShoppingCart.js";
 import Product from "../../models/Product.js";
+import Business from "../../models/Business.js";
+import { marketplaceEnabledForChamaId } from "../marketplace/listingSuspension.service.js";
 
 /**
  * SHOPPING CART SERVICE
@@ -99,7 +101,22 @@ export async function addToCart(userId, sessionId, itemData) {
     error.statusCode = 400;
     throw error;
   }
-  
+
+  // Module gate: a product whose business belongs to a chama with
+  // `businesses`/`marketplace` switched off cannot be added. owner_chama_id
+  // is denormalized on Business, so this is one indexed read.
+  const owningBusiness = await Business.findById(product.business_id)
+    .select("owner_chama_id owner_type owner_id")
+    .lean();
+  const owningChamaId = owningBusiness?.owner_chama_id
+    || (owningBusiness?.owner_type === "chama" ? owningBusiness.owner_id : null);
+  if (owningChamaId && !(await marketplaceEnabledForChamaId(owningChamaId))) {
+    const error = new Error("This store is not currently available");
+    error.statusCode = 403;
+    error.code = "MODULE_DISABLED";
+    throw error;
+  }
+
   // Check stock
   const requestedQuantity = itemData.quantity || 1;
   if (product.has_variants) {

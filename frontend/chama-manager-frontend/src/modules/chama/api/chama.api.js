@@ -80,11 +80,15 @@ const chamaApi = {
     return api.put(`/chamas/${chamaId}/kyc/${membershipId}`, { status, reason });
   },
   applyLoan(chamaId, payload) { return api.post(`/chamas/${chamaId}/loans`, payload); },
-  approveLoan(chamaId, loanId) { return api.post(`/chamas/${chamaId}/loans/${loanId}/approve`); },
+  approveLoan(chamaId, loanId) { return api.patch(`/chamas/${chamaId}/loans/${loanId}/approve`); },
   disburseLoan(chamaId, loanId) { return api.post(`/chamas/${chamaId}/loans/${loanId}/disburse`); },
   createMeetingRecord(chamaId, payload) { return api.post(`/chamas/${chamaId}/meeting-records`, payload); },
   checkInMeeting(chamaId, meetingId) { return api.post(`/chamas/${chamaId}/meeting-records/${meetingId}/check-in`); },
   saveMeetingRecord(chamaId, meetingId, payload) { return api.put(`/chamas/${chamaId}/meeting-records/${meetingId}`, payload); },
+  // Cash counted at a meeting (witnessed) and its later bank deposit.
+  listMeetingCashCollections(chamaId) { return api.get(`/chamas/${chamaId}/meeting-cash-collections`); },
+  recordMeetingCashCollection(chamaId, payload) { return api.post(`/chamas/${chamaId}/meeting-cash-collections`, payload); },
+  depositMeetingCashCollection(chamaId, collectionId, payload) { return api.post(`/chamas/${chamaId}/meeting-cash-collections/${collectionId}/deposit`, payload); },
 
   // Public — safe to call before the user is authenticated, mirrors the
   // accept endpoint below (same /chama-invitations/:token resource).

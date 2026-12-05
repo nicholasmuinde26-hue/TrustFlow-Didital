@@ -1,8 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { Card, formatKes, Label, Row, themedSheet } from '../../../components/ui';
+import { Text } from 'react-native';
+import { formatKes } from '../../../components/ui';
+import { BalanceHero, StatTray, TrustRing } from '../../../components/kit';
 import { useI18n } from '../../../i18n/LanguageContext';
-import { ThemeTokens } from '../../../theme/tokens';
 
 type Props = {
   memberCount: number;
@@ -20,90 +20,21 @@ export default function GroupSnapshotCard({
   trustScore = 98,
 }: Props) {
   const { t } = useI18n();
+  const pct = Math.max(0, Math.min(100, trustScore));
   return (
-    <Card style={styles.card}>
-      <Row>
-        <View>
-          <Label style={{ color: '#cfe7d9' }}>{t('compGroupOverview').toUpperCase()}</Label>
-          <Text style={styles.balance}>{formatKes(totalBalance)}</Text>
-        </View>
-        <View style={styles.trustBadge}>
-          <Text style={styles.trustLabel}>{t('compTrustScore').toUpperCase()}</Text>
-          <Text style={styles.trustVal}>{trustScore}%</Text>
-        </View>
-      </Row>
-
-      <View style={styles.grid}>
-        <View style={styles.gridItem}>
-          <Text style={styles.gridLabel}>{t('compMembers').toUpperCase()}</Text>
-          <Text style={styles.gridVal}>{memberCount}</Text>
-        </View>
-        <View style={styles.gridItem}>
-          <Text style={styles.gridLabel}>{t('compNextMeeting').toUpperCase()}</Text>
-          <Text style={styles.gridVal}>{nextMeetingDate || t('compNoneSet')}</Text>
-        </View>
-        <View style={styles.gridItem}>
-          <Text style={styles.gridLabel}>{t('compOpenPolls').toUpperCase()}</Text>
-          <Text style={styles.gridVal}>{openPollsCount}</Text>
-        </View>
-      </View>
-    </Card>
+    <>
+      <BalanceHero label={t('compGroupOverview')} right={<TrustRing value={pct} size={64} stroke={6} sublabel={t('compTrustScore')} />}>
+        <Text style={{ color: '#fff', fontSize: 30, fontWeight: '800', letterSpacing: 0.5, marginTop: 4 }}>
+          {formatKes(totalBalance)}
+        </Text>
+      </BalanceHero>
+      <StatTray
+        stats={[
+          { label: t('compMembers'), value: String(memberCount) },
+          { label: t('compNextMeeting'), value: nextMeetingDate || t('compNoneSet') },
+          { label: t('compOpenPolls'), value: String(openPollsCount) },
+        ]}
+      />
+    </>
   );
 }
-
-const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
-  card: {
-    backgroundColor: c.green,
-    borderColor: c.green,
-    padding: 18,
-    borderRadius: 22,
-    gap: 14,
-  },
-  balance: {
-    color: c.white,
-    fontSize: 26,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  trustBadge: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 14,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-  },
-  trustLabel: {
-    color: '#d4ebd9',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-  },
-  trustVal: {
-    color: c.white,
-    fontSize: 16,
-    fontWeight: '900',
-    marginTop: 2,
-  },
-  grid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.2)',
-  },
-  gridItem: {
-    flex: 1,
-  },
-  gridLabel: {
-    color: '#cfe7d9',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  gridVal: {
-    color: c.white,
-    fontSize: 14,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-}));

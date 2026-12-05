@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { Redirect } from 'expo-router';
 import { useWorkspace } from '../src/workspace/WorkspaceContext';
 import { useWallet } from '../src/features/finance/hooks';
 import ScreenHeader from '../src/components/ScreenHeader';
@@ -18,6 +19,7 @@ import { Card, colors, formatKes, Screen, themedSheet } from '../src/components/
 import { useI18n } from '../src/i18n/LanguageContext';
 import { I18nKey } from '../src/constants/i18n';
 import { useWalletVisibility, walletActivity } from '../src/features/finance/walletVisibility';
+import LedgerBadge from '../src/features/audit/components/LedgerBadge';
 import { usePreventScreenCaptureSafe } from '../src/hooks/usePreventScreenCaptureSafe';
 import { ThemeTokens } from '../src/theme/tokens';
 
@@ -61,7 +63,7 @@ function formatDateTime(value?: string): string {
 export default function StatementsScreen() {
   const { t } = useI18n();
   usePreventScreenCaptureSafe('statements');
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, type } = useWorkspace();
   const { data: walletData, isLoading, isRefetching, refetch } = useWallet();
   const balanceHidden = !useWalletVisibility();
   const [filter, setFilter] = useState<'all' | 'deposit' | 'withdrawal' | 'disbursement' | 'payment'>('all');
@@ -93,13 +95,18 @@ export default function StatementsScreen() {
       '',
       ...rows,
       '',
-      '— via ChamaManager',
+      '— via VeriCircle',
     ];
   }, [filtered, balance, balanceHidden, activeWorkspace?.name, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Burial chamas have no wallet ledger — their statement is the member statement.
+  if (type === 'burial-chama') {
+    return <Redirect href="/chama/member-statement" />;
+  }
+
   return (
     <Screen>
-      <ScreenHeader title={t('svcStatements')} subtitle={t('stmtSub')} />
+      <ScreenHeader title={t('svcStatements')} subtitle={t('stmtSub')} assistant />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -118,6 +125,9 @@ export default function StatementsScreen() {
           <Text style={styles.summaryLabel}>{t('currentBalance')}</Text>
           <Text style={styles.summaryAmount}>{fmt(balance)}</Text>
         </Card>
+
+        {/* Audit-chain status — glanceable pill, technical detail one tap down */}
+        <LedgerBadge />
 
         {/* Type filters */}
         <View style={styles.filterRow}>
@@ -205,7 +215,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
   summaryCard: { alignItems: 'center', paddingVertical: 20, gap: 4 },
   summaryLabel: {
-    color: c.muted,
+    color: '#4F6455',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
@@ -218,16 +228,16 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     borderRadius: 100,
     backgroundColor: c.white,
     borderWidth: 1,
-    borderColor: c.line,
+    borderColor: '#E8F0EA',
   },
   chipActive: { backgroundColor: c.green, borderColor: c.green },
-  chipText: { fontSize: 12, fontWeight: '700', color: c.muted },
+  chipText: { fontSize: 12, fontWeight: '700', color: '#4F6455' },
   chipTextActive: { color: c.white },
   listCard: {
     backgroundColor: c.white,
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: c.line,
+    borderColor: '#E8F0EA',
     overflow: 'hidden',
   },
   row: {
@@ -248,10 +258,10 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   iconWrapFailed: { backgroundColor: `${c.red}15` },
   rowTitle: { color: c.ink, fontSize: 14, fontWeight: '800' },
-  rowSub: { color: c.muted, fontSize: 11, marginTop: 2 },
+  rowSub: { color: '#4F6455', fontSize: 11, marginTop: 2 },
   rowAmount: { color: c.ink, fontSize: 14, fontWeight: '900' },
   rowAmountFailed: { color: c.red },
   rowStatusPending: { color: c.orange, fontSize: 10, fontWeight: '800' },
   rowStatusFailed: { color: c.red, fontSize: 10, fontWeight: '800' },
-  divider: { height: 1, backgroundColor: c.line, marginLeft: 66 },
+  divider: { height: 1, backgroundColor: '#E8F0EA', marginLeft: 66 },
 }));

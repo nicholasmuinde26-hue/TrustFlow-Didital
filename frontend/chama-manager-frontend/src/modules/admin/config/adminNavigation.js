@@ -125,6 +125,12 @@ export function buildAdminNavigation({ category, can, isSuperAdmin, counts = {} 
           icon: Scale,
           keywords: "mediation cases complaints conflict resolution",
         },
+        (can("finance") || can("security")) && {
+          to: "/admin/compliance",
+          label: "Compliance",
+          icon: ShieldAlert,
+          keywords: "aml kyc sar suspicious activity odpc data breach goaml kenya",
+        },
       ],
     },
     {

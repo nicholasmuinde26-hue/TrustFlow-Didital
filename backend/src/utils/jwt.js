@@ -2,12 +2,13 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import env from '../config/env.js';
 
-// Safe fallbacks to prevent runtime errors if env keys are missing
-const JWT_ACCESS_SECRET =
-  env?.jwtAccessSecret || env?.jwtSecret || 'default_access_secret_change_in_prod';
-
-const JWT_REFRESH_SECRET =
-  env?.jwtRefreshSecret || 'default_refresh_secret_change_in_prod';
+// env.js already guarantees real secrets: it refuses to boot outside
+// development without JWT_ACCESS_SECRET/JWT_REFRESH_SECRET, and in
+// development it generates throwaway random ones per process. No literal
+// fallback belongs here — a published secret in source is worse than a
+// boot failure.
+const JWT_ACCESS_SECRET = env.jwtAccessSecret;
+const JWT_REFRESH_SECRET = env.jwtRefreshSecret;
 
 const ACCESS_EXPIRES_IN = env?.jwtAccessExpiresIn || '15m';
 const REFRESH_EXPIRES_IN = env?.jwtRefreshExpiresIn || '7d';

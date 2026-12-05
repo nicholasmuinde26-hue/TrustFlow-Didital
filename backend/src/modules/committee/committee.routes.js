@@ -3,8 +3,18 @@ import committeeService from './committee.service.js';
 import { protect } from '../../middleware/auth.middleware.js';
 import { requireChamaMember, requireChamaChairperson } from '../../middleware/chama.middleware.js';
 import { requirePermission } from '../../middleware/permission.middleware.js';
+import { requireModule, requireModuleForCommittee, requireModuleForMembership } from '../../middleware/module.middleware.js';
 
 const router = express.Router();
+
+// Committees belong to a chama, so every committee route inherits that
+// chama's 'committees' module switch. Specific prefixes first; the generic
+// :committeeId resolver passes through on the literal segments ('chama',
+// 'membership') because they are not ObjectIds. protect runs inside each
+// use-chain so anonymous callers cannot probe module state.
+router.use('/chama/:chamaId', protect, requireModule('committees'));
+router.use('/membership/:membershipId', protect, requireModuleForMembership('committees'));
+router.use('/:committeeId', protect, requireModuleForCommittee('committees'));
 
 // ========================================
 // COMMITTEE MANAGEMENT ROUTES

@@ -108,6 +108,17 @@ const membersApi = {
     throw new Error("Member exit is only supported for Chamas");
   },
 
+  // Chama-only: bulk onboarding from a CSV file (or a rows array).
+  // Returns { total, added, failed, results[] } with a per-row outcome
+  // so the treasurer can fix and re-import only the failures.
+  bulkImport(type, workspaceId, payload) {
+    if (isChamaType(type)) {
+      return api.post(`/chamas/${workspaceId}/members/bulk-import`, payload);
+    }
+
+    throw new Error("Bulk member import is only supported for Chamas");
+  },
+
   updateStatus(type, workspaceId, memberId, status) {
     if (isChamaType(type)) {
       return api.patch(`/chamas/${workspaceId}/members/${memberId}/status`, { status });
@@ -138,6 +149,29 @@ const membersApi = {
     }
 
     throw new Error("Payout order is only supported for Chamas");
+  },
+
+  // Verification vouching (L2) — Chama-only. `memberId` is the
+  // ChamaMembership id, same as every other member route here.
+  attest(type, workspaceId, memberId, note = "") {
+    if (isChamaType(type)) {
+      return api.post(`/chamas/${workspaceId}/members/${memberId}/attest`, { note });
+    }
+    throw new Error("Vouching is only supported for Chamas");
+  },
+
+  listAttestations(type, workspaceId, memberId) {
+    if (isChamaType(type)) {
+      return api.get(`/chamas/${workspaceId}/members/${memberId}/attestations`);
+    }
+    throw new Error("Vouching is only supported for Chamas");
+  },
+
+  revokeAttestation(type, workspaceId, attestationId) {
+    if (isChamaType(type)) {
+      return api.post(`/chamas/${workspaceId}/attestations/${attestationId}/revoke`, {});
+    }
+    throw new Error("Vouching is only supported for Chamas");
   },
 };
 

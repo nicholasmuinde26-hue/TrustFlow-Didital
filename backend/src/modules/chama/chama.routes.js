@@ -38,6 +38,8 @@ import {
   STEP_UP_ACTIONS
 } from '../../middleware/leadershipSession.middleware.js';
 
+import { requireModule } from '../../middleware/module.middleware.js';
+
 
 const router =
   express.Router();
@@ -86,17 +88,17 @@ router.post(
 );
 
 // Any active member can initiate a deposit to their own savings account.
-router.post('/:chamaId/savings/deposit', protect, requireChamaMember, initiateSavingsDepositController);
+router.post('/:chamaId/savings/deposit', protect, requireChamaMember, requireModule('savings'), initiateSavingsDepositController);
 router.get('/:chamaId/payment-intents/:paymentIntentId', protect, requireChamaMember, getPaymentIntentController);
 router.post('/:chamaId/payment-intents/:paymentIntentId/reconcile', protect, requireChamaMember, reconcilePaymentIntentController);
 
 // Only the treasurer configures the communal MGR plan; members may view it.
-router.get('/:chamaId/mgr', protect, requireChamaMember, getMgrOverviewController);
-router.put('/:chamaId/mgr/settings', protect, requireChamaMember, requireChamaTreasurer, updateMgrSettingsController);
-router.post('/:chamaId/mgr/reminders', protect, requireChamaMember, requireChamaTreasurer, recordMgrReminderController);
-router.get('/:chamaId/mgr/history', protect, requireChamaMember, getMgrHistoryController);
+router.get('/:chamaId/mgr', protect, requireChamaMember, requireModule('mgr'), getMgrOverviewController);
+router.put('/:chamaId/mgr/settings', protect, requireChamaMember, requireModule('mgr'), requireChamaTreasurer, updateMgrSettingsController);
+router.post('/:chamaId/mgr/reminders', protect, requireChamaMember, requireModule('mgr'), requireChamaTreasurer, recordMgrReminderController);
+router.get('/:chamaId/mgr/history', protect, requireChamaMember, requireModule('mgr'), getMgrHistoryController);
 // Treasurer marks a member's round as paid via cash/bank/other, outside M-Pesa.
-router.post('/:chamaId/mgr/obligations/:obligationId/mark-paid', protect, requireChamaMember, requireChamaTreasurer, markMgrPaidController);
+router.post('/:chamaId/mgr/obligations/:obligationId/mark-paid', protect, requireChamaMember, requireModule('mgr'), requireChamaTreasurer, markMgrPaidController);
 
 
 // ========================================

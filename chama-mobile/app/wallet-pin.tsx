@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { appAlert } from '@/src/components/DialogHost';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import * as Haptics from '@/src/settings/haptics';
 import ScreenHeader from '../src/components/ScreenHeader';
 import PinPad from '../src/components/PinPad';
@@ -29,7 +29,7 @@ function isWeakPin(pin: string): boolean {
 export default function WalletPinScreen() {
   const { t } = useI18n();
   usePreventScreenCaptureSafe('wallet-pin');
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, type } = useWorkspace();
   const walletQuery = useWallet();
   const workspaceId = String(activeWorkspace?._id || activeWorkspace?.id || '');
 
@@ -100,6 +100,11 @@ export default function WalletPinScreen() {
       setSaving(false);
     }
   };
+
+  // Burial chamas have no member wallet PIN.
+  if (type === 'burial-chama') {
+    return <Redirect href="/chama/welfare-cover" />;
+  }
 
   return (
     <Screen>

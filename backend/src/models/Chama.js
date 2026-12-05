@@ -85,6 +85,78 @@ const chamaSchema = new mongoose.Schema(
     },
     organization_type: { type: String, default: 'custom', trim: true, maxlength: 60 },
 
+    // ========================================
+    // LEGAL / REGISTRATION STATUS
+    // ========================================
+    //
+    // A chama has NO separate legal personality - unlike a SACCO or a
+    // registered society it cannot own property, sue, or borrow in its
+    // own name. Groups that do register typically do so under the
+    // Societies Act (Cap 108) or the Cooperative Societies Act. Banks
+    // and partners ask for this, so it is recorded explicitly rather
+    // than inferred from organization_family.
+    //
+    //   status     -> unregistered | pending | registered
+    //   type       -> which law it is registered under (null while
+    //                 unregistered/pending)
+    // ========================================
+
+    registration: {
+      status: {
+        type: String,
+        enum: ['unregistered', 'pending', 'registered'],
+        default: 'unregistered'
+      },
+      type: {
+        type: String,
+        enum: [
+          'societies_act',
+          'cooperative_societies_act',
+          'companies_act',
+          'sacco',
+          'trust',
+          'other',
+          null
+        ],
+        default: null
+      },
+      number: { type: String, trim: true, maxlength: 80, default: '' },
+      registrar: { type: String, trim: true, maxlength: 160, default: '' },
+      registered_at: { type: Date, default: null }
+    },
+
+
+    // ========================================
+    // TREASURER CONTROLS — OUTFLOW MAKER-CHECKER
+    // ========================================
+    //
+    // Group-level policy for every money OUT of the chama (MGR payouts,
+    // loan disbursements, B2C sends, withdrawals). The treasurer (or
+    // whoever holds the disbursement role) initiates; this many distinct
+    // officials from the eligible pool must sign off before funds move.
+    //
+    //   required_signatures -> N in an N-of-M rule (e.g. 2)
+    //   eligible_roles      -> the M pool (e.g. chairperson, secretary,
+    //                          treasurer -> "2-of-3")
+    //   cooling_off_hours   -> after a payee's phone changes or a new
+    //                          payee is added, B2C payouts to that payee
+    //                          are held this long while officials are
+    //                          alerted. 0 disables the hold.
+    //
+    // ========================================
+
+    treasurer_controls: {
+      outflows: {
+        required_signatures: { type: Number, default: 2, min: 1, max: 5 },
+        eligible_roles: {
+          type: [String],
+          enum: ['chairperson', 'secretary', 'treasurer', 'vice_chairperson', 'auditor', 'committee_member'],
+          default: ['chairperson', 'secretary', 'treasurer']
+        },
+        cooling_off_hours: { type: Number, default: 24, min: 0, max: 720 }
+      }
+    },
+
 
     // ========================================
     // CHAMA STATUS
@@ -152,6 +224,10 @@ const chamaSchema = new mongoose.Schema(
       modules: { type: mongoose.Schema.Types.Mixed, default: undefined },
       terminology: { type: mongoose.Schema.Types.Mixed, default: () => ({ workspace: 'Chama', module_labels: {} }) },
       version: { type: Number, default: 1 },
+      // Version of the WorkspaceTemplate this config was last bulk-applied
+      // from. Used to make template re-runs idempotent. Not set for configs
+      // built straight from a preset at creation time.
+      template_version: { type: Number, default: null },
       configured_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       configured_at: { type: Date, default: null }
     },
@@ -178,6 +254,41 @@ const chamaSchema = new mongoose.Schema(
       unique: true,
       sparse: true,
       index: true
+    },
+
+    // Optional join requirement: the lowest Personal Trust grade a
+    // requester must hold before their join request is accepted. '' means
+    // no requirement (the default). Solo users build this score in
+    // Personal Space; verified evidence is needed for B+ and above
+    // because self-reported scores are capped.
+    join_requirements: {
+      min_personal_trust_grade: {
+        type: String,
+        enum: ['', 'C', 'D', 'B', 'B+', 'A', 'A+'],
+        default: ''
+      },
+      // Minimum person-level verification level to join ('' = none).
+      // L0 phone, L1 device, L2 vouched (in this group), L3 proven,
+      // L4 registry-checked ID. See modules/verification.
+      min_verification_level: {
+        type: String,
+        enum: ['', 'L0', 'L1', 'L2', 'L3', 'L4'],
+        default: ''
+      }
+    },
+
+    // Minimum person-level verification level required BEFORE someone
+    // can be promoted into a management role (treasurer, secretary,
+    // auditor, chairperson, committee_member). '' = no extra requirement
+    // beyond the role-change rules that already exist. The plan's end
+    // state is L4 (registry ID) for official roles; until the ID vendor
+    // is live, groups can set L2/L3 here.
+    role_requirements: {
+      min_verification_level: {
+        type: String,
+        enum: ['', 'L0', 'L1', 'L2', 'L3', 'L4'],
+        default: ''
+      }
     }
 
   },

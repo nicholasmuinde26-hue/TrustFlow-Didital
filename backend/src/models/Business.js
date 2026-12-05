@@ -6,6 +6,11 @@ const businessSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 160 },
   owner_type: { type: String, enum: ["user", "chama"], default: "user", index: true },
   owner_id: { type: mongoose.Schema.Types.ObjectId, default: null, index: true },
+  // Denormalized owning chama for module gating: when owner_type is 'chama'
+  // this equals owner_id. Lets guards check workspace modules with a single
+  // field instead of resolving owner_type/owner_id on every request.
+  // Maintained by the pre-save hook below and the ownership backfill script.
+  owner_chama_id: { type: mongoose.Schema.Types.ObjectId, ref: "Chama", default: null, index: true },
   chama_asset_id: { type: mongoose.Schema.Types.ObjectId, ref: "ChamaAsset", default: null, index: true },
   workspace_request_id: { type: mongoose.Schema.Types.ObjectId, ref: "WorkspaceRequest", default: null, index: true },
   workspace_settings: {
@@ -36,5 +41,10 @@ const businessSchema = new mongoose.Schema({
   // route through the workspace middleware, same as a suspended Chama.
   status: { type: String, enum: ["active", "suspended"], default: "active", index: true },
 }, { timestamps: true });
+
+// Keep owner_chama_id in step with owner_type/owner_id on every save.
+businessSchema.pre("save", function () {
+  this.owner_chama_id = this.owner_type === "chama" ? this.owner_id : null;
+});
 
 export default mongoose.models.Business || mongoose.model("Business", businessSchema);

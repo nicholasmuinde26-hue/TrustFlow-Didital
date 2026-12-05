@@ -8,38 +8,34 @@ import { prefersReducedMotion } from "../hooks";
 import Magnetic from "./Magnetic";
 
 /* ============================================================
-   HERO SLIDER
-   Four slides, each with its own scene, headline, points and
-   product card. Backgrounds slide across one after another;
-   the text re-animates in on every change. Autoplay is driven by
-   the progress bar's CSS animation (.lp-progress in landing.css, 3s
-   per slide) so the bar and the timing can never drift apart; it
-   pauses on hover/focus. With reduced
-   motion on, autoplay is off and the arrows/dots still work.
-
-   Want real photography? Put images at the `photo` paths below
-   (inside /public/landing). They are layered over the scene
-   automatically; if a file is missing the illustrated scene
-   simply stays.
+   HERO SLIDER (Light Theme)
+   Four slides, each with its own scene, photography, headline,
+   points and product card. Backgrounds wipe across one after
+   another; the text re-animates in on every change. Autoplay is
+   driven by the progress bar's CSS animation (.lp-progress in
+   landing.css, 3s per slide) so the bar and timing stay in sync;
+   it pauses on hover/focus. With reduced motion on, autoplay is
+   off and the arrows/tabs still work.
 ============================================================ */
 
 const SLIDES = [
   {
     key: "chama",
-    accent: ["#34d399", "#fbbf24"],
+    accent: ["#6EE7B7", "#A3E635"],
     label: "Chamas",
     icon: Users,
     eyebrow: "For chamas & groups",
     title: ["Money your group can", "see, verify and trust."],
-    text: "ChamaManager replaces notebooks, spreadsheets and WhatsApp tallies with one workspace: contributions, loans, rotations and a clear record every member can check.",
+    text: "VeriCircle replaces notebooks, spreadsheets and WhatsApp tallies with one workspace: contributions, loans, rotations and a clear record every member can check.",
     points: ["Contribution plans per chama custom", "Loans, guarantors & share-out", "Welfare and burial cases"],
     Scene: SceneChama,
     Card: ChamaCard,
     photo: "/landing/hero-chama.jpg",
+    photoPos: "object-[75%_center] lg:object-center",
   },
   {
     key: "collections",
-    accent: ["#38bdf8", "#34d399"],
+    accent: ["#34D399", "#5EEAD4"],
     label: "Collections",
     icon: Smartphone,
     eyebrow: "Contributions & M-Pesa",
@@ -49,10 +45,11 @@ const SLIDES = [
     Scene: SceneCollections,
     Card: CollectionsCard,
     photo: "/landing/hero-collections.jpg",
+    photoPos: "object-[82%_top] lg:object-center",
   },
   {
     key: "business",
-    accent: ["#f472b6", "#fbbf24"],
+    accent: ["#FBBF24", "#84CC16"],
     label: "Business",
     icon: Store,
     eyebrow: "Chama-owned businesses",
@@ -62,10 +59,11 @@ const SLIDES = [
     Scene: SceneBusiness,
     Card: BusinessCard,
     photo: "/landing/hero-business.jpg",
+    photoPos: "object-[80%_top] lg:object-center",
   },
   {
     key: "trust",
-    accent: ["#a78bfa", "#34d399"],
+    accent: ["#34D399", "#10B981"],
     label: "Trust",
     icon: Link2,
     eyebrow: "Trust & governance",
@@ -75,18 +73,19 @@ const SLIDES = [
     Scene: SceneTrust,
     Card: TrustCard,
     photo: "/landing/hero-trust.jpg",
+    photoPos: "object-[80%_center] lg:object-center",
   },
 ];
 
 const N = SLIDES.length;
 
-const PARTICLE_COLORS = ["#6ee0b6", "#7dd3fc", "#fcd34d"];
-const PARTICLES = Array.from({ length: 16 }, (_, i) => ({
+const PARTICLE_COLORS = ["#12B50A", "#34D399", "#F5B700", "#84CC16"];
+const PARTICLES = Array.from({ length: 12 }, (_, i) => ({
   left: (i * 37 + 11) % 100,
-  size: 3 + (i % 4) * 2,
+  size: 3 + (i % 3) * 2,
   delay: (i * 0.55) % 6,
   duration: 7 + (i % 5) * 1.6,
-  color: PARTICLE_COLORS[i % 3],
+  color: PARTICLE_COLORS[i % PARTICLE_COLORS.length],
 }));
 
 export default function HeroSlider() {
@@ -132,9 +131,9 @@ export default function HeroSlider() {
   return (
     <section
       ref={sectionRef}
-      className="lp-hero relative overflow-hidden bg-obsidian"
+      className="lp-hero relative overflow-hidden bg-[#F7FBF6]"
       aria-roledescription="carousel"
-      aria-label="ChamaManager highlights"
+      aria-label="VeriCircle highlights"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => {
         setPaused(false);
@@ -155,32 +154,32 @@ export default function HeroSlider() {
     >
       {/* ---------- backgrounds: wipe in one after another ---------- */}
       <div className="absolute inset-0 isolate" aria-hidden>
-        {SLIDES.map(({ key, Scene, photo, accent }, i) => {
+        {SLIDES.map(({ key, Scene, photo, photoPos, accent }, i) => {
           const st = stateOf(i);
           return (
             <div key={key} className={`lp-bg ${st}`}>
               <div className="lp-parallax">
-                <div className="lp-vivid h-full w-full">
+                <div className="lp-vivid relative h-full w-full">
                   <Scene />
                   <img
                     src={photo}
                     alt=""
-                    className="absolute inset-0 h-full w-full object-cover"
+                    className={`absolute inset-0 h-full w-full object-cover ${photoPos}`}
                     onError={(e) => {
                       e.currentTarget.style.display = "none";
                     }}
                   />
                 </div>
               </div>
-              {/* colour washes in this slide's accent colours */}
+              {/* soft pastel colour washes in this slide's accent colours */}
               <div className="lp-aurora lp-aurora-a" style={{ "--c": accent[0] }} />
               <div className="lp-aurora lp-aurora-b" style={{ "--c": accent[1] }} />
             </div>
           );
         })}
 
-        {/* rising glow particles */}
-        <div className="pointer-events-none absolute inset-0 z-[3] overflow-hidden">
+        {/* subtle rising accent specks */}
+        <div className="pointer-events-none absolute inset-0 z-[3] overflow-hidden opacity-45">
           {PARTICLES.map((p, i) => (
             <span
               key={i}
@@ -190,7 +189,7 @@ export default function HeroSlider() {
                 width: p.size,
                 height: p.size,
                 background: p.color,
-                boxShadow: `0 0 ${p.size * 3}px ${p.color}`,
+                boxShadow: `0 0 ${p.size * 2}px ${p.color}`,
                 animationDelay: `${p.delay}s`,
                 animationDuration: `${p.duration}s`,
               }}
@@ -198,10 +197,10 @@ export default function HeroSlider() {
           ))}
         </div>
 
-        {/* keep the left side calm for text (lighter than before so the colour shows), blend into the next section */}
-        <div className="absolute inset-0 z-[4] bg-gradient-to-r from-obsidian via-obsidian/55 to-transparent lg:via-obsidian/40" />
-        <div className="absolute inset-0 z-[4] bg-gradient-to-b from-obsidian/50 via-transparent to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 z-[4] h-14 bg-gradient-to-b from-transparent to-[#e9f3ee]" />
+        {/* keep the left side calm & bright for dark text, let the right photo breathe, blend cleanly into #EAF6E8 below */}
+        <div className="absolute inset-0 z-[4] bg-gradient-to-r from-[#F7FBF6] via-[#F7FBF6]/85 to-[#F7FBF6]/10 lg:via-[#F7FBF6]/48 lg:to-transparent" />
+        <div className="absolute inset-0 z-[4] bg-gradient-to-b from-[#F7FBF6]/35 via-transparent to-transparent lg:from-[#F7FBF6]/20" />
+        <div className="absolute inset-x-0 bottom-0 z-[4] h-16 bg-gradient-to-b from-transparent to-[#EAF6E8]" />
 
         {/* light sweep on every slide change (re-mounts via key) */}
         <div key={index} className="lp-sweep pointer-events-none absolute inset-0 z-[5] overflow-hidden" />
@@ -218,7 +217,7 @@ export default function HeroSlider() {
             return (
               <div
                 key={s.key}
-                className={`lp-slide ${st} grid items-center gap-8 [grid-area:1/1] lg:grid-cols-[1.05fr_0.95fr] lg:gap-12`}
+                className={`lp-slide ${st} grid items-center gap-8 [grid-area:1/1] lg:grid-cols-[0.95fr_1.05fr] lg:gap-8`}
                 aria-hidden={!active}
                 role="group"
                 aria-roledescription="slide"
@@ -227,13 +226,13 @@ export default function HeroSlider() {
                 <div>
                   <span
                     {...rise(60)}
-                    className={`${rise(0).className} inline-flex items-center gap-2 rounded-full border border-mint/30 bg-mint/15 px-3.5 py-1.5 text-xs font-semibold text-mint backdrop-blur`}
+                    className={`${rise(0).className} inline-flex items-center gap-2 rounded-full border border-emerald-600/20 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 backdrop-blur`}
                   >
                     <Icon size={14} />
                     {s.eyebrow}
                   </span>
 
-                  <h1 className="lp-title mt-4 font-black leading-[1.05] tracking-tight text-white sm:mt-5">
+                  <h1 className="lp-title mt-4 font-black leading-[1.05] tracking-tight text-[#04331F] sm:mt-5">
                     <span className="block">
                       {s.title[0].split(" ").map((w, k) => (
                         <span key={k} className="lp-word-mask mr-[0.26em]">
@@ -244,11 +243,11 @@ export default function HeroSlider() {
                       ))}
                     </span>
                     <span className="lp-wipe block" style={{ "--d": "300ms" }}>
-                      <span className="lp-shimmer bg-clip-text pb-1 text-transparent">{s.title[1]}</span>
+                      <span className="lp-shimmer-dark bg-clip-text pb-1 text-transparent">{s.title[1]}</span>
                     </span>
                   </h1>
 
-                  <p {...rise(380)} className={`${rise(0).className} mt-4 max-w-xl text-[0.95rem] leading-relaxed text-slate-200 sm:text-base xl:text-lg`}>
+                  <p {...rise(380)} className={`${rise(0).className} mt-4 max-w-xl text-[0.95rem] leading-relaxed text-[#3E5549] sm:text-base xl:text-lg`}>
                     {s.text}
                   </p>
 
@@ -257,7 +256,7 @@ export default function HeroSlider() {
                     <Link
                       to="/register"
                       tabIndex={active ? 0 : -1}
-                      className="lp-glow lp-shine group inline-flex items-center gap-2 rounded-full bg-mint px-7 py-3.5 text-sm font-bold text-obsidian! transition hover:-translate-y-0.5 hover:bg-mint-hover"
+                      className="lp-glow-light lp-shine group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0A7A1E] to-[#12B50A] px-7 py-3.5 text-sm font-bold text-white! transition hover:-translate-y-0.5 hover:brightness-105"
                     >
                       Get started free
                       <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
@@ -267,24 +266,24 @@ export default function HeroSlider() {
                     <Link
                       to="/login"
                       tabIndex={active ? 0 : -1}
-                      className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-7 py-3.5 text-sm font-bold text-white! backdrop-blur transition hover:-translate-y-0.5 hover:border-white/40 hover:bg-white/15"
+                      className="inline-flex items-center gap-2 rounded-full border border-emerald-900/15 bg-white/85 px-7 py-3.5 text-sm font-bold text-[#04331F]! shadow-sm backdrop-blur transition hover:-translate-y-0.5 hover:border-emerald-700/35 hover:bg-white"
                     >
                       Sign in to your workspace
                     </Link>
                     </Magnetic>
                   </div>
 
-                  <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-200">
+                  <ul className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-[#1E3A2C]">
                     {s.points.map((p, k) => (
                       <li key={p} {...rise(560 + k * 70)} className={`${rise(0).className} flex items-center gap-2`}>
-                        <CheckCircle2 size={16} className="text-mint" />
+                        <CheckCircle2 size={16} className="text-[#0FA81A]" />
                         {p}
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="lp-card-fit mx-auto mt-5 block w-full max-w-[420px] lg:mt-0 lg:max-w-none">
+                <div className="lp-card-fit mx-auto mt-5 block w-full max-w-[340px] lg:-ml-4 lg:mt-0 lg:self-end lg:justify-self-start xl:max-w-[360px]">
                   <div className="lp-card-in" style={{ "--d": "250ms" }}>
                     <div className="lp-tilt">
                       <div className="lp-float-slow">
@@ -312,16 +311,16 @@ export default function HeroSlider() {
                   aria-current={current}
                   className="group flex-1 text-left"
                 >
-                  <span className="block h-1 overflow-hidden rounded-full bg-white/20 transition-colors group-hover:bg-white/30">
+                  <span className="block h-1 overflow-hidden rounded-full bg-emerald-950/10 transition-colors group-hover:bg-emerald-950/20">
                     <span
-                      className={`block h-full rounded-full bg-mint ${current ? "lp-progress" : i < index ? "w-full" : "w-0"}`}
+                      className={`block h-full rounded-full bg-gradient-to-r from-[#0A7A1E] to-[#12B50A] ${current ? "lp-progress" : i < index ? "w-full" : "w-0"}`}
                       style={{ animationPlayState: paused ? "paused" : "running" }}
                       onAnimationEnd={next}
                     />
                   </span>
                   <span
                     className={`mt-2 hidden text-xs font-semibold transition-colors sm:block ${
-                      current ? "text-white" : "text-mist-muted group-hover:text-mist"
+                      current ? "text-[#04331F]" : "text-slate-500 group-hover:text-slate-800"
                     }`}
                   >
                     {s.label}
@@ -331,8 +330,8 @@ export default function HeroSlider() {
             })}
           </div>
 
-          <span key={index} className="lp-pop-in hidden text-xs font-bold tabular-nums tracking-widest text-white/70 sm:block">
-            {String(index + 1).padStart(2, "0")} <span className="text-white/35">/ {String(N).padStart(2, "0")}</span>
+          <span key={index} className="lp-pop-in hidden text-xs font-bold tabular-nums tracking-widest text-[#04331F]/80 sm:block">
+            {String(index + 1).padStart(2, "0")} <span className="text-slate-400">/ {String(N).padStart(2, "0")}</span>
           </span>
 
           <div className="flex gap-2">
@@ -341,7 +340,7 @@ export default function HeroSlider() {
               type="button"
               onClick={prev}
               aria-label="Previous slide"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur transition hover:scale-105 hover:bg-white/20"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-emerald-900/15 bg-white/85 text-[#04331F] shadow-sm backdrop-blur transition hover:scale-105 hover:border-emerald-700/30 hover:bg-white"
             >
               <ChevronLeft size={18} />
             </button>
@@ -351,7 +350,7 @@ export default function HeroSlider() {
               type="button"
               onClick={next}
               aria-label="Next slide"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur transition hover:scale-105 hover:bg-white/20"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-emerald-900/15 bg-white/85 text-[#04331F] shadow-sm backdrop-blur transition hover:scale-105 hover:border-emerald-700/30 hover:bg-white"
             >
               <ChevronRight size={18} />
             </button>

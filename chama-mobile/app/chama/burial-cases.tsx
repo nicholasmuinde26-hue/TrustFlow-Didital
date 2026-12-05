@@ -2,18 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { appAlert } from '@/src/components/DialogHost';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthContext';
-import api, { unwrap } from '../../src/api/client';
 import ScreenHeader from '../../src/components/ScreenHeader';
 import ListItem from '../../src/components/ListItem';
 import { SkeletonListItem } from '../../src/components/LoadingSkeleton';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { CHIP_TONES, StatusPill, type ChipTone } from '../../src/components/kit';
 import EmptyState from '../../src/components/EmptyState';
 import ContinueOnWebCard from '../../src/components/ContinueOnWebCard';
-import { useCreateBurialCase } from '../../src/features/burial/hooks';
-import { BurialCaseType } from '../../src/features/burial/api';
+import { useCases, useCreateBurialCase, useMyBeneficiaries, useMyCoverage } from '../../src/features/burial/hooks';
+import { useMembers } from '../../src/features/members/hooks';
+import { useWorkspace } from '../../src/workspace/WorkspaceContext';
+import { enqueueAction } from '../../src/offline/actionQueue';
+import { BurialCaseType, CreateBurialCasePayload } from '../../src/features/burial/api';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { I18nKey } from '../../src/constants/i18n';
 import { ThemeTokens } from '../../src/theme/tokens';
@@ -37,34 +39,55 @@ const CLAIMANT_RELATIONSHIPS: { value: string; labelKey: I18nKey }[] = [
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Beneficiary.relationship has more values than the case form — collapse
+// them onto the relationship picker values the backend expects.
+const depToRelationship = (rel?: string): string => {
+  switch (rel) {
+    case 'self': return 'self';
+    case 'spouse': return 'spouse';
+    case 'child':
+    case 'adopted_child': return 'child';
+    case 'parent':
+    case 'parent_in_law':
+    case 'grandparent': return 'parent';
+    case 'sibling': return 'sibling';
+    default: return 'dependant';
+  }
+};
+
+const depName = (b: any) =>
+  [b?.first_name, b?.other_names, b?.last_name].filter(Boolean).join(' ') || b?.full_name || '';
+
 export default function BurialCasesScreen() {
   const { t } = useI18n();
   const { workspace } = useAuth();
   const workspaceId = workspace?._id || workspace?.id;
-  const [filter, setFilter] = useState<'all' | 'active' | 'closed'>('all');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [filter, setFilter] = useState<'all' | 'active' | 'closed' | 'payouts'>(
+    params.tab === 'payouts' ? 'payouts' : 'all'
+  );
   const [search, setSearch] = useState('');
   const [showReport, setShowReport] = useState(false);
   const createCase = useCreateBurialCase();
 
-  const casesQuery = useQuery({
-    queryKey: ['burial-cases', workspaceId],
-    enabled: Boolean(workspaceId),
-    queryFn: async () => {
-      const res = unwrap<any>(await api.get(`/burial-chama/chama/${workspaceId}/cases`));
-      if (Array.isArray(res)) return res;
-      if (Array.isArray(res?.cases)) return res.cases;
-      if (Array.isArray(res?.data)) return res.data;
-      return [];
-    },
-    staleTime: 30_000,
-  });
+  const casesQuery = useCases();
 
   const CLOSED_STATUSES = ['disbursed', 'closed', 'rejected', 'cancelled', 'confirmed'];
+  // Cases somewhere in the payout pipeline — awaiting approval, sending,
+  // settling, paid or failed. Powers the "Case Payouts" view linked from
+  // the Welfare tab (mobile has no separate payouts screen for burial).
+  const PAYOUT_STATUSES = ['awaiting_approval', 'processing', 'settlement_pending', 'paid', 'failed'];
   const allCases = casesQuery.data || [];
   const activeCases = allCases.filter((c: any) => !CLOSED_STATUSES.includes(c.status));
   const closedCases = allCases.filter((c: any) => CLOSED_STATUSES.includes(c.status));
+  const payoutCases = allCases.filter((c: any) => PAYOUT_STATUSES.includes(c.payout?.status));
+  const filterWord = filter === 'payouts' ? t('casePayouts') : t(filter === 'active' ? 'inProgressWord' : 'completedWord');
 
-  const filteredByTab = filter === 'all' ? allCases : filter === 'active' ? activeCases : closedCases;
+  const filteredByTab =
+    filter === 'all' ? allCases
+    : filter === 'active' ? activeCases
+    : filter === 'closed' ? closedCases
+    : payoutCases;
   const query = search.trim().toLowerCase();
   const displayedCases = useMemo(() => {
     if (!query) return filteredByTab;
@@ -83,17 +106,17 @@ export default function BurialCasesScreen() {
   const caseBenefit = (c: any) =>
     c.benefit?.total_amount ?? c.benefit?.amount ?? c.benefit_amount ?? null;
 
-  const getStatusColor = (status: string) => {
+  const getStatusTone = (status: string): ChipTone => {
     switch (status) {
       case 'approved':
       case 'approved_for_payment':
-      case 'payment_authorized': return colors.green;
+      case 'payment_authorized': return 'green';
       case 'disbursed':
       case 'closed':
-      case 'confirmed': return colors.muted;
+      case 'confirmed': return 'teal';
       case 'rejected':
-      case 'cancelled': return colors.red;
-      default: return colors.orange;
+      case 'cancelled': return 'red';
+      default: return 'amber';
     }
   };
 
@@ -123,7 +146,12 @@ export default function BurialCasesScreen() {
       </View>
 
       {/* Filter Tabs */}
-      <View style={styles.filterTabs}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterTabs}
+        keyboardShouldPersistTaps="handled"
+      >
         <Pressable
           style={[styles.filterTab, filter === 'all' && styles.filterTabActive]}
           onPress={() => setFilter('all')}
@@ -148,7 +176,15 @@ export default function BurialCasesScreen() {
             {t('filterClosed', { count: closedCases.length })}
           </Text>
         </Pressable>
-      </View>
+        <Pressable
+          style={[styles.filterTab, filter === 'payouts' && styles.filterTabActive]}
+          onPress={() => setFilter('payouts')}
+        >
+          <Text style={[styles.filterTabText, filter === 'payouts' && styles.filterTabTextActive]}>
+            {t('filterPayouts', { count: payoutCases.length })}
+          </Text>
+        </Pressable>
+      </ScrollView>
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -171,8 +207,8 @@ export default function BurialCasesScreen() {
           ) : displayedCases.length === 0 ? (
             <EmptyState
               icon="medical-outline"
-              title={filter === 'all' ? t('noCases') : t('noFilteredCases', { filter: t(filter === 'active' ? 'inProgressWord' : 'completedWord') })}
-              description={filter === 'all' ? t('noCasesDesc') : t('noFilteredCasesDesc', { filter: t(filter === 'active' ? 'inProgressWord' : 'completedWord') })}
+              title={filter === 'all' ? t('noCases') : t('noFilteredCases', { filter: filterWord })}
+              description={filter === 'all' ? t('noCasesDesc') : t('noFilteredCasesDesc', { filter: filterWord })}
               style={{ padding: 24 }}
             />
           ) : (
@@ -185,13 +221,12 @@ export default function BurialCasesScreen() {
                   title={caseTitle(caseItem)}
                   subtitle={`${caseItem.case_number || t('caseLabel')}${caseItem.reported_at ? ` · ${new Date(caseItem.reported_at).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}` : ''}${benefit != null ? ` · ${formatKes(benefit)}` : ''}`}
                   icon="medical-outline"
-                  iconColor={getStatusColor(caseItem.status)}
+                  iconColor={CHIP_TONES[getStatusTone(caseItem.status)].fg}
                   rightElement={
-                    <View style={[styles.statusBadge, { backgroundColor: `${getStatusColor(caseItem.status)}20` }]}>
-                      <Text style={[styles.statusText, { color: getStatusColor(caseItem.status) }]}>
-                        {(caseItem.status || 'reported').replace(/_/g, ' ')}
-                      </Text>
-                    </View>
+                    <StatusPill
+                      label={(caseItem.status || 'reported').replace(/_/g, ' ')}
+                      tone={getStatusTone(caseItem.status)}
+                    />
                   }
                 />
               );
@@ -221,6 +256,7 @@ export default function BurialCasesScreen() {
         onClose={() => setShowReport(false)}
         onSubmitted={() => setShowReport(false)}
         createCase={createCase}
+        workspaceId={workspaceId}
       />
     </Screen>
   );
@@ -231,14 +267,51 @@ function ReportCaseModal({
   onClose,
   onSubmitted,
   createCase,
+  workspaceId,
 }: {
   visible: boolean;
   onClose: () => void;
   onSubmitted: () => void;
   createCase: ReturnType<typeof useCreateBurialCase>;
+  workspaceId?: string;
 }) {
   const { t } = useI18n();
+  const { role: myRole, membershipId: myMembershipId } = useWorkspace();
+  // Mirrors the backend rule: only these roles may file a case against
+  // another member's coverage.
+  const canReportForMember = ['chairperson', 'treasurer', 'secretary'].includes((myRole || '').toLowerCase());
   const [step, setStep] = useState(1);
+  // Stable idempotency key for this report — survives retries and offline
+  // queue replays so the backend never creates a duplicate case.
+  const reportIdRef = React.useRef<string | null>(null);
+  const newReportId = () =>
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const coverageQuery = useMyCoverage(visible && !canReportForMember);
+  const membersQuery = useMembers();
+  const [selectedMember, setSelectedMember] = useState<any | null>(null);
+  const [memberSearch, setMemberSearch] = useState('');
+  const memberBensQuery = useMyBeneficiaries(
+    String(selectedMember?._id || selectedMember?.id || ''),
+    visible && canReportForMember && Boolean(selectedMember),
+  );
+  const dependants: any[] = (
+    canReportForMember
+      ? (memberBensQuery.data || [])
+      : (coverageQuery.data?.dependants || [])
+  ).filter((b: any) => b.eligibility_status !== 'deceased');
+  // The members directory nests identity under the populated user_id —
+  // top-level name/phone are not present on membership docs.
+  const memberName = (m: any) => m?.user_id?.name || m?.name || '';
+  const memberPhone = (m: any) => m?.user_id?.phone || m?.phone || '';
+  const members: any[] = (membersQuery.data || []).filter((m: any) =>
+    (m.status || 'active') === 'active' &&
+    (!memberSearch.trim() ||
+      memberName(m).toLowerCase().includes(memberSearch.trim().toLowerCase()) ||
+      memberPhone(m).includes(memberSearch.trim()))
+  );
+  // Registered dependant chosen for this report, 'other' for someone not
+  // on the cover list, or null while nothing is picked yet.
+  const [selectedDep, setSelectedDep] = useState<any | 'other' | null>(null);
   const [relationship, setRelationship] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -248,7 +321,11 @@ function ReportCaseModal({
   const [claimantRelationship, setClaimantRelationship] = useState('spouse');
 
   const reset = () => {
+    reportIdRef.current = null;
     setStep(1);
+    setSelectedMember(null);
+    setMemberSearch('');
+    setSelectedDep(null);
     setRelationship('');
     setFirstName('');
     setLastName('');
@@ -265,39 +342,62 @@ function ReportCaseModal({
 
   const dateValid = DATE_RE.test(dateOfDeath) && dateOfDeath <= new Date().toISOString().slice(0, 10);
   const canContinue =
-    step === 1 ? Boolean(relationship)
+    step === 1 ? Boolean(relationship) && (!canReportForMember || Boolean(selectedMember))
     : step === 2 ? Boolean(firstName.trim() && lastName.trim() && dateValid)
     : Boolean(claimantName.trim() && claimantPhone.trim());
 
   const submit = () => {
     const rel = RELATIONSHIPS.find((r) => r.value === relationship);
-    if (!rel) return;
-    createCase.mutate(
-      {
-        case_type: rel.caseType,
-        deceased: {
-          first_name: firstName.trim(),
-          last_name: lastName.trim(),
-          relationship_to_member: relationship,
-          date_of_death: dateOfDeath,
-        },
-        claimant: {
-          name: claimantName.trim(),
-          phone: claimantPhone.trim(),
-          relationship: claimantRelationship,
-        },
+    if (!rel || !workspaceId) return;
+    if (!reportIdRef.current) reportIdRef.current = newReportId();
+    const depSelected = selectedDep && selectedDep !== 'other' ? selectedDep : null;
+    const payload: CreateBurialCasePayload = {
+      client_report_id: reportIdRef.current,
+      case_type: rel.caseType,
+      ...(canReportForMember && selectedMember
+        ? { member: { membership_id: String(selectedMember._id || selectedMember.id || myMembershipId) } }
+        : {}),
+      deceased: {
+        ...(depSelected ? { beneficiary_id: String(depSelected._id || depSelected.id) } : {}),
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        relationship_to_member: relationship,
+        date_of_death: dateOfDeath,
       },
-      {
-        onSuccess: () => {
-          appAlert(t('caseSubmitted'));
+      claimant: {
+        name: claimantName.trim(),
+        phone: claimantPhone.trim(),
+        relationship: claimantRelationship,
+      },
+    };
+    createCase.mutate(payload, {
+      onSuccess: () => {
+        appAlert(t('caseSubmitted'));
+        reset();
+        onSubmitted();
+      },
+      onError: (e: any) => {
+        // No server response = offline. Queue the report for replay; the
+        // client_report_id makes the replay idempotent on the backend.
+        if (!e?.response) {
+          void enqueueAction({
+            label: `Burial case report — ${[firstName.trim(), lastName.trim()].filter(Boolean).join(' ') || 'case'}`,
+            method: 'post',
+            url: '/burial-chama/cases',
+            body: {
+              ...payload,
+              chamaId: workspaceId,
+              burial_chama_profile_id: workspaceId,
+            },
+          });
+          appAlert(t('caseQueuedOffline'));
           reset();
           onSubmitted();
-        },
-        onError: (e: any) => {
-          appAlert(t('caseSubmitError'), e?.response?.data?.message || e?.message);
-        },
-      }
-    );
+          return;
+        }
+        appAlert(t('caseSubmitError'), e?.response?.data?.message || e?.message);
+      },
+    });
   };
 
   const deceasedName = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
@@ -317,15 +417,66 @@ function ReportCaseModal({
           </View>
 
           <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
-            {step === 1 && (
+            {step === 1 && canReportForMember && !selectedMember && (
               <>
+                <Text style={styles.modalLabel}>{t('pickMemberPrompt')}</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder={t('memberSearchPh')}
+                  placeholderTextColor={colors.muted}
+                  value={memberSearch}
+                  onChangeText={setMemberSearch}
+                />
+                <ScrollView style={{ maxHeight: 300 }} keyboardShouldPersistTaps="handled">
+                  <View style={{ gap: 8 }}>
+                    {members.map((m: any) => {
+                      const mid = String(m._id || m.id);
+                      const isSelf = mid === String(myMembershipId);
+                      return (
+                        <Pressable
+                          key={mid}
+                          style={styles.depRow}
+                          onPress={() => { setSelectedMember(m); setSelectedDep(null); setRelationship(''); }}
+                        >
+                          <Ionicons name="person-circle-outline" size={22} color={colors.muted} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.depName} numberOfLines={1}>
+                              {memberName(m) || memberPhone(m) || mid}{isSelf ? ` · ${t('memberSelf')}` : ''}
+                            </Text>
+                            {memberPhone(m) && memberName(m) ? <Text style={styles.depSub}>{memberPhone(m)}</Text> : null}
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+                        </Pressable>
+                      );
+                    })}
+                    {members.length === 0 && !membersQuery.isLoading && (
+                      <Text style={styles.depSub}>{t('noMembersFound')}</Text>
+                    )}
+                  </View>
+                </ScrollView>
+              </>
+            )}
+            {step === 1 && !(canReportForMember && !selectedMember) && (
+              <>
+                {canReportForMember && selectedMember && (
+                  <Pressable style={styles.depConfirmedCard} onPress={() => { setSelectedMember(null); setSelectedDep(null); setRelationship(''); }}>
+                    <Ionicons name="person" size={18} color={colors.green} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.depConfirmedName}>
+                        {t('reportingFor', { name: memberName(selectedMember) || memberPhone(selectedMember) || '' })}
+                      </Text>
+                      <Text style={styles.depConfirmedSub}>{t('tapToChangeMember')}</Text>
+                    </View>
+                    <Ionicons name="create-outline" size={16} color={colors.muted} />
+                  </Pressable>
+                )}
                 <Text style={styles.modalLabel}>{t('relPrompt')}</Text>
                 <View style={styles.chipWrap}>
                   {RELATIONSHIPS.map((r) => (
                     <Pressable
                       key={r.value}
                       style={[styles.chip, relationship === r.value && styles.chipActive]}
-                      onPress={() => setRelationship(r.value)}
+                      onPress={() => { setRelationship(r.value); setSelectedDep(null); }}
                     >
                       <Text style={[styles.chipText, relationship === r.value && styles.chipTextActive]}>
                         {t(r.labelKey)}
@@ -333,28 +484,82 @@ function ReportCaseModal({
                     </Pressable>
                   ))}
                 </View>
+                {relationship && (
+                  <View style={{ gap: 8, marginTop: 12 }}>
+                    {dependants
+                      .filter((b: any) => depToRelationship(b.relationship) === relationship)
+                      .map((b: any) => {
+                        const bid = String(b._id || b.id);
+                        const selected = selectedDep && selectedDep !== 'other' && String(selectedDep._id || selectedDep.id) === bid;
+                        const pending = b.eligibility_status === 'pending_verification';
+                        return (
+                          <Pressable
+                            key={bid}
+                            style={[styles.depRow, selected && styles.depRowActive]}
+                            onPress={() => {
+                              setSelectedDep(b);
+                              setFirstName(b.first_name || '');
+                              setLastName(b.last_name || '');
+                            }}
+                          >
+                            <Ionicons name="person-circle-outline" size={22} color={selected ? colors.green : colors.muted} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.depName} numberOfLines={1}>{depName(b)}</Text>
+                              <Text style={styles.depSub} numberOfLines={1}>
+                                {pending ? t('pendingConfirmation') : t('registeredDependant')}
+                              </Text>
+                            </View>
+                            {selected && <Ionicons name="checkmark-circle" size={18} color={colors.green} />}
+                          </Pressable>
+                        );
+                      })}
+                    <Pressable
+                      style={[styles.depRow, selectedDep === 'other' && styles.depRowActive]}
+                      onPress={() => { setSelectedDep('other'); setFirstName(''); setLastName(''); }}
+                    >
+                      <Ionicons name="person-add-outline" size={22} color={selectedDep === 'other' ? colors.green : colors.muted} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.depName}>{t('deceasedNotListed')}</Text>
+                        <Text style={styles.depSub}>{t('deceasedNotListedSub')}</Text>
+                      </View>
+                      {selectedDep === 'other' && <Ionicons name="checkmark-circle" size={18} color={colors.green} />}
+                    </Pressable>
+                  </View>
+                )}
               </>
             )}
 
             {step === 2 && (
               <>
                 <Text style={styles.modalLabel}>{t('deceasedDetails')}</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder={t('firstNamePh')}
-                  placeholderTextColor={colors.muted}
-                  value={firstName}
-                  onChangeText={setFirstName}
-                  maxLength={100}
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder={t('lastNamePh')}
-                  placeholderTextColor={colors.muted}
-                  value={lastName}
-                  onChangeText={setLastName}
-                  maxLength={100}
-                />
+                {selectedDep && selectedDep !== 'other' ? (
+                  <View style={styles.depConfirmedCard}>
+                    <Ionicons name="checkmark-circle" size={18} color={colors.green} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.depConfirmedName}>{depName(selectedDep)}</Text>
+                      <Text style={styles.depConfirmedSub}>{t('deceasedRegisteredNote')}</Text>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <TextInput
+                      style={styles.input}
+                      placeholder={t('firstNamePh')}
+                      placeholderTextColor={colors.muted}
+                      value={firstName}
+                      onChangeText={setFirstName}
+                      maxLength={100}
+                    />
+                    <TextInput
+                      style={styles.input}
+                      placeholder={t('lastNamePh')}
+                      placeholderTextColor={colors.muted}
+                      value={lastName}
+                      onChangeText={setLastName}
+                      maxLength={100}
+                    />
+                  </>
+                )}
                 <TextInput
                   style={styles.input}
                   placeholder={t('dateOfDeath')}
@@ -483,16 +688,6 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   list: {
     overflow: 'hidden',
   },
-  statusBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 100,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'capitalize',
-  },
   errorCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -590,6 +785,52 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   chipTextActive: {
     color: c.white,
+  },
+  depRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: c.white,
+  },
+  depRowActive: {
+    borderColor: c.green,
+    backgroundColor: `${c.green}14`,
+  },
+  depName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: c.ink,
+  },
+  depSub: {
+    fontSize: 12,
+    color: c.muted,
+    marginTop: 1,
+  },
+  depConfirmedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: c.line,
+    backgroundColor: `${c.green}0D`,
+    marginBottom: 4,
+  },
+  depConfirmedName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: c.ink,
+  },
+  depConfirmedSub: {
+    fontSize: 12,
+    color: c.muted,
+    marginTop: 1,
   },
   input: {
     borderWidth: 1,

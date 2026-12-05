@@ -12,6 +12,7 @@ import {
 
 import useWorkspace from "@/app/hooks/useWorkspace";
 import { getWorkspaceNavigation, getLeadershipDeskItem } from '@/modules/workspaces/index.js';
+import { useTranslation } from "@/shared/i18n/LanguageContext";
 
 /**
  * Jump-to palette (Ctrl/Cmd + K).
@@ -54,6 +55,7 @@ export default function CommandPalette({ open, onClose }) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
+  const { t } = useTranslation();
 
   const matchesId = (w) => (w?.id ?? w?._id) === workspaceId;
   const workspace = workspaces.find(matchesId) || activeWorkspace;
@@ -73,10 +75,10 @@ export default function CommandPalette({ open, onClose }) {
       ).forEach((section) => {
         (section.items || []).forEach((item) => {
           items.push({
-            title: item.title,
+            title: t(item.title),
             to: item.to,
             icon: item.icon,
-            group: section.title || workspace.name || "Workspace",
+            group: t(section.title) || workspace.name || "Workspace",
           });
         });
       });
@@ -85,7 +87,7 @@ export default function CommandPalette({ open, onClose }) {
       // it searchable with Ctrl+K for members who may open it.
       const deskItem = getLeadershipDeskItem(workspaceId, workspace.type, workspace.role);
       if (deskItem) {
-        items.push({ ...deskItem, group: "Chama Operations" });
+        items.push({ ...deskItem, title: t(deskItem.title), group: t("Chama Operations") });
       }
 
       items.push(

@@ -894,7 +894,7 @@ export default function MarketplaceAdminConsole() {
               <textarea
                 rows={3}
                 readOnly
-                value={`Explore the ${shareModalHub.name} on ChamaManager! Discover verified independent merchants, transparent pricing, and direct ordering: ${shareModalHub.url}`}
+                value={`Explore the ${shareModalHub.name} on VeriCircle! Discover verified independent merchants, transparent pricing, and direct ordering: ${shareModalHub.url}`}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 select-all"
               />
             </div>
@@ -902,7 +902,7 @@ export default function MarketplaceAdminConsole() {
             <div className="grid grid-cols-2 gap-2 pt-2">
               <a
                 href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                  `Explore the ${shareModalHub.name} on ChamaManager! Discover verified merchants and shop directly: ${shareModalHub.url}`
+                  `Explore the ${shareModalHub.name} on VeriCircle! Discover verified merchants and shop directly: ${shareModalHub.url}`
                 )}`}
                 target="_blank"
                 rel="noreferrer"

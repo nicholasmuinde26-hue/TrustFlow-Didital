@@ -5,6 +5,7 @@ import WorkspaceProvider from "./WorkspaceProvider";
 import SocketProvider from "./SocketProvider";
 import { ConfirmProvider } from "@/shared/feedback/ConfirmProvider";
 import LeadershipSessionProvider from "@/modules/leadership/context/LeadershipSessionProvider";
+import LanguageProvider from "@/shared/i18n/LanguageContext";
 
 
 export default function AppProvider({ children }) {
@@ -19,6 +20,7 @@ export default function AppProvider({ children }) {
 
             <ThemeProvider>
 <ConfirmProvider>
+<LanguageProvider>
 
               {/* Holds the Leadership Desk PIN session in memory and
                   renders the global step-up prompt. Sits inside
@@ -30,7 +32,8 @@ export default function AppProvider({ children }) {
                 {children}
               </LeadershipSessionProvider>
 
-            </ConfirmProvider>
+</LanguageProvider>
+</ConfirmProvider>
 </ThemeProvider>
 
           </WorkspaceProvider>

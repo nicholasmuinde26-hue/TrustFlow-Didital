@@ -269,3 +269,101 @@ export const manuallyMatchPayment = async ({ c2bPaymentId, chamaId, memberPhone,
 export const listUnmatchedPayments = async ({ limit = 100 } = {}) => {
   return C2bPayment.find({ match_status: 'unmatched' }).sort({ createdAt: -1 }).limit(limit);
 };
+
+// ======================================================================
+// TREASURER-FACING UNMATCHED QUEUE
+// ======================================================================
+//
+// Wrong account references are the daily headache: a member types the
+// wrong phone or forgets the join code and the payment lands
+// 'unmatched'. The platform-wide queue above is super-admin only; a
+// treasurer needs to see just the payments that could plausibly belong
+// to THEIR chama — i.e. ones paid from a phone number registered to an
+// active member — and assign them to a member with a recorded reason.
+// ======================================================================
+
+/**
+ * Unmatched C2B payments whose payer MSISDN belongs to an active member
+ * of this chama. Scoped so one treasurer never sees another group's
+ * payment data.
+ */
+export const listUnmatchedPaymentsForChama = async ({ chamaId, limit = 100 } = {}) => {
+  const memberships = await ChamaMembership.find({ chama_id: chamaId, status: 'active' })
+    .select('user_id').lean();
+  if (!memberships.length) return [];
+
+  const users = await User.find({ _id: { $in: memberships.map((m) => m.user_id) } })
+    .select('phone').lean();
+  // Compare on the national-significant digits — Safaricom reports
+  // MSISDN as bare digits (2547…) while user.phone may carry a '+' or
+  // leading zero depending on when it was captured.
+  const memberDigits = new Set(
+    users.map((u) => String(u.phone || '').replace(/\D/g, '').slice(-9)).filter((d) => d.length === 9)
+  );
+  if (!memberDigits.size) return [];
+
+  const candidates = await C2bPayment.find({ match_status: 'unmatched' })
+    .sort({ createdAt: -1 }).limit(limit * 4).lean();
+
+  return candidates
+    .filter((p) => memberDigits.has(String(p.msisdn || '').replace(/\D/g, '').slice(-9)))
+    .slice(0, limit);
+};
+
+/**
+ * Treasurer assigns an unmatched payment to one of THEIR members.
+ * `reason` is mandatory — it is the recorded justification for moving
+ * money that arrived without a usable account reference.
+ */
+export const assignUnmatchedPaymentToMember = async ({
+  c2bPaymentId,
+  chamaId,
+  membershipId,
+  reason,
+  actorId,
+}) => {
+  const trimmedReason = String(reason || '').trim();
+  if (trimmedReason.length < 5) {
+    throw new AppError('A reason of at least 5 characters is required to assign an unmatched payment.', 400);
+  }
+
+  const record = await C2bPayment.findById(c2bPaymentId);
+  if (!record) throw new AppError('C2B payment not found', 404);
+  if (record.match_status !== 'unmatched') {
+    throw new AppError(`This payment is already ${record.match_status.replace('_', ' ')}.`, 409);
+  }
+
+  const membership = await ChamaMembership.findOne({
+    _id: membershipId,
+    chama_id: chamaId,
+    status: 'active',
+  }).populate('user_id', 'phone name');
+  if (!membership) {
+    throw new AppError('That member is not an active member of this chama.', 404);
+  }
+
+  const chama = await Chama.findById(chamaId);
+  if (!chama) throw new AppError('Chama not found', 404);
+
+  const phoneNumber = membership.user_id?.phone;
+  if (!phoneNumber) throw new AppError('The selected member has no phone number on record.', 400);
+
+  const { paymentIntentId } = await recordC2bContribution({
+    chama,
+    membership,
+    amount: record.amount.toString(),
+    phoneNumber,
+    mpesaReceiptNumber: record.mpesa_receipt_number,
+  });
+
+  record.match_status = 'manually_matched';
+  record.matched_chama_id = chama._id;
+  record.matched_membership_id = membership._id;
+  record.matched_payment_intent_id = paymentIntentId;
+  record.reconciled_by = actorId || null;
+  record.reconciled_at = new Date();
+  record.resolution_reason = trimmedReason.slice(0, 500);
+  await record.save();
+
+  return record;
+};

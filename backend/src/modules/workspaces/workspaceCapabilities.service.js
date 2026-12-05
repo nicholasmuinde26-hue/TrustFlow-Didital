@@ -7,6 +7,7 @@ import ContributionGroupMember from '../../models/ContributionGroupMember.js';
 import Business from '../../models/Business.js';
 import BusinessStaff from '../../models/BusinessStaff.js';
 import { getEnabledModules } from '../../constants/workspaceModules.constants.js';
+import SHARED_ROLES from '../../../../shared/roles.json' with { type: 'json' };
 
 export async function getWorkspaceCapabilitiesService({ workspaceId, userId }) {
   if (!mongoose.Types.ObjectId.isValid(workspaceId)) {
@@ -71,17 +72,22 @@ export async function getWorkspaceCapabilitiesService({ workspaceId, userId }) {
   if (!type) throw new AppError('You do not have access to this workspace', 403);
 
   const role = (chamaMember ? chamaMember.role : groupMember.role) || 'member';
-  const isOfficial = ['chairperson', 'treasurer', 'secretary', 'vice_chairperson', 'organizer', 'co_organizer'].includes(role.toLowerCase());
+  const isOfficial = SHARED_ROLES.capabilitiesOfficials.includes(role.toLowerCase());
   const isTreasurer = ['treasurer'].includes(role.toLowerCase());
 
   let enabledModules = [];
   let billingStatus = 'active';
   let plan = 'standard';
   let isReadOnly = false;
+  // The membership check can't tell burial chamas apart (they share the
+  // ChamaMembership model), so resolve the real workspace type from the
+  // document — clients key burial-specific UI off workspaceType.
+  let resolvedType = type;
 
   if (type === 'chama') {
     const chama = await Chama.findById(workspaceId).lean();
     if (!chama) throw new AppError('Workspace not found', 404);
+    if (chama.chama_type === 'burial') resolvedType = 'burial-chama';
     
     // Resolve active modules
     enabledModules = chama.modules || getEnabledModules(chama) || ['finance_core', 'contributions', 'loans', 'members'];
@@ -109,7 +115,7 @@ export async function getWorkspaceCapabilitiesService({ workspaceId, userId }) {
 
   return {
     workspaceId: String(workspaceId),
-    workspaceType: type,
+    workspaceType: resolvedType,
     role,
     isOfficial,
     modules: enabledModules,

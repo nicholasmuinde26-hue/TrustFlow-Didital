@@ -5,10 +5,14 @@ import { announcementsApi, Announcement, AnnouncementPayload } from './api';
 export function useAnnouncements(enabled = true) {
   const { activeWorkspace, hasModule } = useWorkspace();
   const workspaceId = activeWorkspace?._id || activeWorkspace?.id;
+  // Business announcements are creator-only on the backend — staff and
+  // chama members get 403, so don't poll for them.
+  const isBusinessNonOwner = activeWorkspace?.type === 'business'
+    && String(activeWorkspace?.role || '') !== 'owner';
 
   return useQuery<Announcement[]>({
     queryKey: ['announcements', workspaceId],
-    enabled: Boolean(workspaceId && hasModule('announcements') && enabled),
+    enabled: Boolean(workspaceId && hasModule('announcements') && !isBusinessNonOwner && enabled),
     queryFn: () => announcementsApi.list(workspaceId!),
     staleTime: 60_000,
   });

@@ -14,7 +14,9 @@
   "trust": ["trust-score", "trust-timeline"],
   "officials": ["officials"],
   "disputes": ["disputes"],
-  "burial_welfare": ["burial-chama-setup", "beneficiaries", "burial-cases", "member-statement"],
+  "burial_welfare": ["burial-chama-setup", "beneficiaries", "burial-cases", "member-statement", "legacy-imports", "burial-reports"],
   "equipment_hire": ["equipment-hire"],
-  "fundraising": ["fundraising"]
+  "fundraising": ["fundraising"],
+  "fines": ["finance/fines"],
+  "marketplace": ["business/marketplace"]
 }

@@ -8,7 +8,7 @@ export function useFinanceReport(query: ReportQuery | null) {
 
   return useQuery({
     queryKey: ['finance-report', workspaceId, query],
-    enabled: Boolean(workspaceId && query?.reportType && hasModule('finance')),
+    enabled: Boolean(workspaceId && query?.reportType && hasModule('finance_core')),
     queryFn: () => reportsApi.getReport(workspaceId!, query!),
     staleTime: 60_000,
   });

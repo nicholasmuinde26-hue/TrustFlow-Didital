@@ -27,6 +27,7 @@ import {
   Tent,
   Megaphone,
   Gem,
+  Archive,
 } from "lucide-react";
 
 import { canViewFullBooks, canManageBurialChamaSetup } from '../permissions/Permissions.js';
@@ -121,6 +122,8 @@ export const CHAMA_NAV_ITEMS = [
   { module: "burial_welfare", section: "burial", shell: "burial", title: "Beneficiaries", icon: UserPlus, to: "beneficiaries" },
   { module: "burial_welfare", section: "burial", shell: "burial", title: "Burial Cases", icon: HeartPulse, to: "burial-cases" },
   { module: "burial_welfare", section: "burial", shell: "burial", title: "Member Statement", icon: FileText, to: "member-statement" },
+  { module: "burial_welfare", section: "burial", shell: "burial", title: "Legacy Imports", icon: Archive, to: "legacy-imports" },
+  { module: "burial_welfare", section: "burial", shell: "burial", title: "Reports & Exports", icon: FileBarChart2, to: "burial-reports" },
 
   // ---- money ----------------------------------------------------------------
   { module: "finance_core", section: "money", shell: "chama", title: "Dashboard", icon: Wallet, to: "finance" },

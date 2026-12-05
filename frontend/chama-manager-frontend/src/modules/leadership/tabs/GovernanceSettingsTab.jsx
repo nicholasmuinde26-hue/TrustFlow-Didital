@@ -95,10 +95,54 @@ const PURPOSE_SUGGESTIONS = ["Business", "Education", "Medical", "School fees", 
 const OFFICIAL_ROLES = ["chairperson", "treasurer", "secretary"];
 const FREQUENCIES = ["weekly", "monthly"];
 
+// Legal & registration — a chama has no separate legal personality, so
+// most groups are unregistered; those that register do so under a
+// specific Act. Banks ask for this when the group wants a bank account
+// or credit, which is why it lives in Basics next to the group's name.
+const REGISTRATION_STATUS_OPTIONS = [
+  { value: "unregistered", label: "Unregistered", detail: "A chama is not a separate legal entity — it cannot own property or borrow in its own name." },
+  { value: "pending", label: "Registration pending", detail: "An application has been made but not yet approved." },
+  { value: "registered", label: "Registered", detail: "Registered under a specific law — record the details below." },
+];
+const REGISTRATION_TYPE_OPTIONS = [
+  { value: "", label: "Not sure / other" },
+  { value: "societies_act", label: "Societies Act (Cap 108)" },
+  { value: "cooperative_societies_act", label: "Cooperative Societies Act" },
+  { value: "companies_act", label: "Companies Act" },
+  { value: "sacco", label: "SACCO" },
+  { value: "trust", label: "Trust" },
+  { value: "other", label: "Other" },
+];
+
+// Solo users build a personal trust score in My Money; groups can require
+// a minimum grade before someone may join. Self-reported scores are capped,
+// so B+ and above effectively need verified evidence.
+const TRUST_GRADE_OPTIONS = [
+  { value: "", label: "No requirement", detail: "Anyone can request to join." },
+  { value: "C", label: "Grade C or better", detail: "A starting score — basic record-keeping." },
+  { value: "D", label: "Grade D or better", detail: "Low bar; rarely blocks anyone." },
+  { value: "B", label: "Grade B or better", detail: "Consistent records and on-time payments." },
+  { value: "B+", label: "Grade B+ or better", detail: "Needs some verified evidence." },
+  { value: "A", label: "Grade A or better", detail: "Strong verified record." },
+  { value: "A+", label: "Grade A+ only", detail: "Top grade; exceptional verified record." },
+];
+
+const VERIFICATION_LEVEL_OPTIONS = [
+  { value: "", label: "No requirement", detail: "Anyone who can reach the group can ask to join." },
+  { value: "L0", label: "Phone verified (L0)", detail: "Verified phone number — the default for everyone." },
+  { value: "L1", label: "Trusted device (L1)", detail: "A bound device with PIN or biometric." },
+  { value: "L2", label: "Vouched (L2)", detail: "Vouched by officials or members of this group." },
+  { value: "L3", label: "Proven (L3)", detail: "Months of on-time bills, savings and repaid IOUs." },
+  { value: "L4", label: "ID verified (L4)", detail: "Registry-checked government ID. Highest bar." },
+];
+
 const DEFAULT_FORM = {
   name: "",
   monthly_savings: "",
   visibility: "private",
+  min_personal_trust_grade: "",
+  min_verification_level: "",
+  role_min_verification_level: "",
   contribution_cycle: "monthly",
   fine_amount: 0,
   meeting_day: "",
@@ -116,6 +160,29 @@ const DEFAULT_FORM = {
   public_purpose: "",
   public_contact_email: "",
   public_website: "",
+  registration_status: "unregistered",
+  registration_type: "",
+  registration_number: "",
+  registration_registrar: "",
+  registration_date: "",
+};
+
+// Treasurer controls — the N-of-M sign-off every money OUT of the chama
+// needs (MGR payouts, loan disbursements, withdrawals, B2C sends), plus
+// the cooling-off hold on payouts to a payee whose phone just changed.
+const OUTFLOW_ROLE_OPTIONS = [
+  { value: "chairperson", label: "Chairperson" },
+  { value: "secretary", label: "Secretary" },
+  { value: "treasurer", label: "Treasurer" },
+  { value: "vice_chairperson", label: "Vice chairperson" },
+  { value: "auditor", label: "Auditor" },
+  { value: "committee_member", label: "Committee member" },
+];
+
+const DEFAULT_CONTROLS = {
+  required_signatures: 2,
+  eligible_roles: ["chairperson", "secretary", "treasurer"],
+  cooling_off_hours: 24,
 };
 
 const DEFAULT_LOAN_POLICY = {
@@ -146,7 +213,7 @@ const DEFAULT_LOAN_POLICY = {
 
 // Which saved fields belong to which pane, so the list can flag unsaved edits.
 const FORM_FIELDS = {
-  basics: ["name", "monthly_savings", "visibility"],
+  basics: ["name", "monthly_savings", "visibility", "min_personal_trust_grade", "min_verification_level", "role_min_verification_level", "registration_status", "registration_type", "registration_number", "registration_registrar", "registration_date"],
   rhythm: ["contribution_cycle", "fine_amount", "meeting_day", "approval_threshold", "required_payout_approvals"],
   payments: ["mpesa_shortcode", "mpesa_account_reference", "bank_name", "bank_account_name", "bank_account_number"],
   identity: ["kyc_requirements", "public_enabled", "public_description", "public_location", "public_purpose", "public_contact_email", "public_website"],
@@ -166,6 +233,8 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
 
   const [form, setForm] = useState(DEFAULT_FORM);
   const [formBaseline, setFormBaseline] = useState(DEFAULT_FORM);
+  const [controls, setControls] = useState(DEFAULT_CONTROLS);
+  const [controlsBaseline, setControlsBaseline] = useState(DEFAULT_CONTROLS);
   const [loanPolicy, setLoanPolicy] = useState(DEFAULT_LOAN_POLICY);
   const [policyBaseline, setPolicyBaseline] = useState(DEFAULT_LOAN_POLICY);
   const [policyLoading, setPolicyLoading] = useState(true);
@@ -177,6 +246,9 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
       name: chama?.name || "",
       monthly_savings: chama?.monthly_savings ?? "",
       visibility: chama?.visibility || "private",
+      min_personal_trust_grade: chama?.join_requirements?.min_personal_trust_grade || "",
+      min_verification_level: chama?.join_requirements?.min_verification_level || "",
+      role_min_verification_level: chama?.role_requirements?.min_verification_level || "",
       contribution_cycle: profile?.contribution_cycle || "monthly",
       fine_amount: profile?.fine_amount ?? 0,
       meeting_day: profile?.meeting_day || "",
@@ -194,9 +266,26 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
       public_purpose: profile?.public_profile?.purpose || "",
       public_contact_email: profile?.public_profile?.contact_email || "",
       public_website: profile?.public_profile?.website || "",
+      registration_status: chama?.registration?.status || "unregistered",
+      registration_type: chama?.registration?.type || "",
+      registration_number: chama?.registration?.number || "",
+      registration_registrar: chama?.registration?.registrar || "",
+      registration_date: chama?.registration?.registered_at
+        ? new Date(chama.registration.registered_at).toISOString().slice(0, 10)
+        : "",
     };
     setForm(loaded);
     setFormBaseline(loaded);
+
+    const loadedControls = {
+      required_signatures: chama?.treasurer_controls?.outflows?.required_signatures ?? DEFAULT_CONTROLS.required_signatures,
+      eligible_roles: Array.isArray(chama?.treasurer_controls?.outflows?.eligible_roles) && chama.treasurer_controls.outflows.eligible_roles.length
+        ? chama.treasurer_controls.outflows.eligible_roles
+        : DEFAULT_CONTROLS.eligible_roles,
+      cooling_off_hours: chama?.treasurer_controls?.outflows?.cooling_off_hours ?? DEFAULT_CONTROLS.cooling_off_hours,
+    };
+    setControls(loadedControls);
+    setControlsBaseline(loadedControls);
   }, [data]);
 
   useEffect(() => {
@@ -229,12 +318,12 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
   const dirtyBySection = useMemo(
     () => ({
       basics: !same(pickFields(form, FORM_FIELDS.basics), pickFields(formBaseline, FORM_FIELDS.basics)),
-      rhythm: !same(pickFields(form, FORM_FIELDS.rhythm), pickFields(formBaseline, FORM_FIELDS.rhythm)),
+      rhythm: !same(pickFields(form, FORM_FIELDS.rhythm), pickFields(formBaseline, FORM_FIELDS.rhythm)) || !same(controls, controlsBaseline),
       payments: !same(pickFields(form, FORM_FIELDS.payments), pickFields(formBaseline, FORM_FIELDS.payments)),
       identity: isChairperson && !same(pickFields(form, FORM_FIELDS.identity), pickFields(formBaseline, FORM_FIELDS.identity)),
       loans: canEditLoanPolicy && !policyLoading && !same(loanPolicy, policyBaseline),
     }),
-    [form, formBaseline, loanPolicy, policyBaseline, policyLoading, canEditLoanPolicy]
+    [form, formBaseline, controls, controlsBaseline, loanPolicy, policyBaseline, policyLoading, canEditLoanPolicy]
   );
   const dirty = canEdit && Object.values(dirtyBySection).some(Boolean);
 
@@ -251,6 +340,7 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
 
   const discard = () => {
     setForm(formBaseline);
+    setControls(controlsBaseline);
     setLoanPolicy(policyBaseline);
   };
 
@@ -264,6 +354,27 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
           name: form.name?.trim(),
           monthly_savings: Number(form.monthly_savings),
           visibility: form.visibility,
+          join_requirements: {
+            min_personal_trust_grade: form.min_personal_trust_grade || "",
+            min_verification_level: form.min_verification_level || "",
+          },
+          role_requirements: {
+            min_verification_level: form.role_min_verification_level || "",
+          },
+          registration: {
+            status: form.registration_status,
+            type: form.registration_type || null,
+            number: form.registration_number?.trim() || "",
+            registrar: form.registration_registrar?.trim() || "",
+            registered_at: form.registration_date || null,
+          },
+          treasurer_controls: {
+            outflows: {
+              required_signatures: Number(controls.required_signatures) || 2,
+              eligible_roles: controls.eligible_roles,
+              cooling_off_hours: Number(controls.cooling_off_hours) || 0,
+            },
+          },
         },
         profileUpdates: {
           contribution_cycle: form.contribution_cycle,
@@ -288,6 +399,7 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
         },
       });
       setFormBaseline(form);
+      setControlsBaseline(controls);
 
       if (canEditLoanPolicy) {
         const updated = await loanService.updatePolicy(workspaceId, {
@@ -490,6 +602,109 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
                     { value: "public", label: "Public", detail: "Anyone can find the group in the directory.", icon: Globe },
                   ]}
                 />
+
+                <div>
+                  <label htmlFor="min-trust-grade" className="text-sm font-semibold text-slate-900 dark:text-white">Minimum personal trust grade to join</label>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Solo users build this score in My Money. Groups can ask for a minimum before approving join requests.</p>
+                  <select
+                    id="min-trust-grade"
+                    value={form.min_personal_trust_grade}
+                    onChange={(event) => setField("min_personal_trust_grade")(event.target.value)}
+                    disabled={!canEdit}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    {TRUST_GRADE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="min-verification-level" className="text-sm font-semibold text-slate-900 dark:text-white">Minimum verification level to join</label>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Levels below ID verified prove accountable identity — phone, trusted device, vouches and track record — not legal identity.</p>
+                  <select
+                    id="min-verification-level"
+                    value={form.min_verification_level}
+                    onChange={(event) => setField("min_verification_level")(event.target.value)}
+                    disabled={!canEdit}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    {VERIFICATION_LEVEL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="role-min-verification" className="text-sm font-semibold text-slate-900 dark:text-white">Minimum verification level for official roles</label>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Applies before promoting someone to treasurer, secretary, chairperson, auditor or committee. ID-verified (L4) is the plan's end state.</p>
+                  <select
+                    id="role-min-verification"
+                    value={form.role_min_verification_level}
+                    onChange={(event) => setField("role_min_verification_level")(event.target.value)}
+                    disabled={!canEdit}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  >
+                    {VERIFICATION_LEVEL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </SectionCard>
+
+              <SectionCard
+                icon={Landmark}
+                title="Legal & registration"
+                description="Banks ask for this when the group opens an account or applies for credit. Most chamas stay unregistered."
+                collapsible={false}
+              >
+                <ChoiceCards
+                  label="Registration status"
+                  value={form.registration_status}
+                  onChange={setField("registration_status")}
+                  disabled={!canEdit}
+                  options={REGISTRATION_STATUS_OPTIONS}
+                />
+
+                {form.registration_status !== "unregistered" && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="registration-type" className="text-sm font-semibold text-slate-900 dark:text-white">Registered under</label>
+                      <select
+                        id="registration-type"
+                        value={form.registration_type}
+                        onChange={(event) => setField("registration_type")(event.target.value)}
+                        disabled={!canEdit}
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      >
+                        {REGISTRATION_TYPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <InputField
+                      label="Registration number"
+                      value={form.registration_number}
+                      onChange={setField("registration_number")}
+                      disabled={!canEdit}
+                      placeholder="e.g. SN/12345/2020"
+                    />
+                    <InputField
+                      label="Registrar"
+                      value={form.registration_registrar}
+                      onChange={setField("registration_registrar")}
+                      disabled={!canEdit}
+                      placeholder="e.g. Ministry of Interior"
+                    />
+                    <InputField
+                      label="Date registered"
+                      type="date"
+                      value={form.registration_date}
+                      onChange={setField("registration_date")}
+                      disabled={!canEdit}
+                    />
+                  </div>
+                )}
               </SectionCard>
 
               <SectionCard
@@ -608,6 +823,73 @@ export default function GovernanceSettingsTab({ workspaceId, role, isChairperson
                   Any payout above <strong>{money(form.approval_threshold)}</strong> needs{" "}
                   <strong>{pluralise(form.required_payout_approvals || 1, "official")}</strong> to approve it.
                 </p>
+              </SectionCard>
+
+              <SectionCard
+                icon={ShieldCheck}
+                title="Treasurer controls"
+                description="No single official can release money. Every payout, loan disbursement and withdrawal needs this many signatures before it can go out."
+                collapsible={false}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Stepper
+                    label="Signatures needed"
+                    min={1}
+                    max={5}
+                    value={controls.required_signatures}
+                    onChange={(value) => setControls((prev) => ({ ...prev, required_signatures: value }))}
+                    disabled={!canEdit}
+                  />
+                  <Stepper
+                    label="Payee change cooling-off"
+                    suffix="hours"
+                    min={0}
+                    max={720}
+                    step={6}
+                    value={controls.cooling_off_hours}
+                    onChange={(value) => setControls((prev) => ({ ...prev, cooling_off_hours: value }))}
+                    disabled={!canEdit}
+                    hint="Hold payouts to a member whose phone number just changed. 0 disables."
+                  />
+                </div>
+                <fieldset className="space-y-2" disabled={!canEdit}>
+                  <legend className="text-sm font-semibold text-slate-700 dark:text-slate-200">Eligible approvers</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {OUTFLOW_ROLE_OPTIONS.map((option) => {
+                      const checked = controls.eligible_roles.includes(option.value);
+                      return (
+                        <label
+                          key={option.value}
+                          className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                            checked
+                              ? "border-sky-500 bg-sky-50 text-sky-800 dark:border-mint dark:bg-mint/10 dark:text-mint"
+                              : "border-slate-200 text-slate-600 hover:border-slate-300 dark:border-obsidian-border dark:text-slate-300"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={checked}
+                            onChange={() =>
+                              setControls((prev) => ({
+                                ...prev,
+                                eligible_roles: checked
+                                  ? prev.eligible_roles.filter((role) => role !== option.value)
+                                  : [...prev.eligible_roles, option.value],
+                              }))
+                            }
+                          />
+                          {option.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {controls.eligible_roles.length < controls.required_signatures && (
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      You need at least {controls.required_signatures} eligible roles, otherwise no payout can ever be approved.
+                    </p>
+                  )}
+                </fieldset>
               </SectionCard>
             </>
           )}

@@ -6,6 +6,7 @@ import ScreenHeader from '../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
 import EmptyState from '../src/components/EmptyState';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { CHIP_TONES, StatusPill, ChipTone } from '../src/components/kit';
 import { useWorkspace } from '../src/workspace/WorkspaceContext';
 import {
   canCancelAnyWithdrawal,
@@ -24,13 +25,13 @@ import { Withdrawal } from '../src/features/payouts/api';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { ThemeTokens } from '../src/theme/tokens';
 
-function statusColor(status: string) {
+function statusTone(status: string): ChipTone {
   switch (status) {
-    case 'approved': return colors.positive;
-    case 'paid': return colors.green;
+    case 'approved': return 'green';
+    case 'paid': return 'teal';
     case 'rejected':
-    case 'cancelled': return colors.red;
-    default: return colors.orange;
+    case 'cancelled': return 'red';
+    default: return 'amber';
   }
 }
 
@@ -162,14 +163,14 @@ export default function WithdrawalsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('wdTitle')} subtitle={t('wdSubtitle')} />
+      <ScreenHeader title={t('wdTitle')} subtitle={t('wdSubtitle')} assistant />
       <ScrollView
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor={colors.green} />}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={refresh} tintColor="#0F7A2A" />}
       >
         {viewAll && pendingCount > 0 && (
           <Card style={styles.heroCard}>
-            <Ionicons name="alert-circle" size={20} color={colors.orange} />
+            <View style={styles.heroIcon}><Ionicons name="alert-circle" size={18} color="#9A4A0B" /></View>
             <Text style={styles.heroText}>
               {t('wdAwaiting', { count: pendingCount })}
             </Text>
@@ -216,11 +217,7 @@ export default function WithdrawalsScreen() {
                   </View>
                   <View style={styles.rowRight}>
                     <Text style={styles.rowAmount}>{formatKes(w.amount)}</Text>
-                    <View style={[styles.chip, { backgroundColor: statusColor(w.status) + '22' }]}>
-                      <Text style={[styles.chipText, { color: statusColor(w.status) }]}>
-                        {w.status}
-                      </Text>
-                    </View>
+                    <StatusPill label={w.status} tone={statusTone(w.status)} />
                   </View>
                 </View>
                 {busy ? (
@@ -229,22 +226,22 @@ export default function WithdrawalsScreen() {
                   <View style={styles.actions}>
                     {showDecide && (
                       <>
-                        <Pressable style={[styles.actionBtn, { backgroundColor: colors.positive + '18' }]} onPress={() => decide(w, 'approved')}>
-                          <Text style={[styles.actionText, { color: colors.positive }]}>{t('approve')}</Text>
+                        <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.green.bg }]} onPress={() => decide(w, 'approved')}>
+                          <Text style={[styles.actionText, { color: CHIP_TONES.green.fg }]}>{t('approve')}</Text>
                         </Pressable>
-                        <Pressable style={[styles.actionBtn, { backgroundColor: colors.red + '18' }]} onPress={() => decide(w, 'rejected')}>
-                          <Text style={[styles.actionText, { color: colors.red }]}>{t('reject')}</Text>
+                        <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.red.bg }]} onPress={() => decide(w, 'rejected')}>
+                          <Text style={[styles.actionText, { color: CHIP_TONES.red.fg }]}>{t('reject')}</Text>
                         </Pressable>
                       </>
                     )}
                     {showSettle && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: colors.green + '18' }]} onPress={() => settle(w)}>
-                        <Text style={[styles.actionText, { color: colors.green }]}>{t('markPaid')}</Text>
+                      <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.teal.bg }]} onPress={() => settle(w)}>
+                        <Text style={[styles.actionText, { color: CHIP_TONES.teal.fg }]}>{t('markPaid')}</Text>
                       </Pressable>
                     )}
                     {showCancel && (
-                      <Pressable style={[styles.actionBtn, { backgroundColor: colors.red + '18' }]} onPress={() => cancel(w)}>
-                        <Text style={[styles.actionText, { color: colors.red }]}>{t('cancel')}</Text>
+                      <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.red.bg }]} onPress={() => cancel(w)}>
+                        <Text style={[styles.actionText, { color: CHIP_TONES.red.fg }]}>{t('cancel')}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -315,20 +312,19 @@ export default function WithdrawalsScreen() {
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { padding: 16, paddingBottom: 48, gap: 12 },
   heroCard: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  heroText: { flex: 1, fontSize: 14, fontWeight: '600', color: c.ink },
-  rowCard: { gap: 8 },
+  heroIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: '#FDEBD3', alignItems: 'center', justifyContent: 'center' },
+  heroText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#9A4A0B' },
+  rowCard: { gap: 8, borderRadius: 20 },
   rowTop: { flexDirection: 'row', alignItems: 'flex-start' },
   rowTitle: { fontSize: 15, fontWeight: '700', color: c.ink },
-  rowSub: { fontSize: 12, color: c.muted, marginTop: 2 },
+  rowSub: { fontSize: 12, color: '#4F6455', marginTop: 2 },
   rowRight: { alignItems: 'flex-end', gap: 4 },
-  rowAmount: { fontSize: 15, fontWeight: '800', color: c.ink },
-  chip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  chipText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  rowAmount: { fontSize: 15, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  actionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, minHeight: 40, justifyContent: 'center' },
+  actionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, minHeight: 40, justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '700' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(10,63,34,0.45)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
   modalTitle: { fontSize: 18, fontWeight: '800', color: c.ink },
   modalLabel: { fontSize: 13, fontWeight: '600', color: c.muted },
   modalHint: { fontSize: 13, color: c.muted, paddingVertical: 12 },
@@ -341,7 +337,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: c.ink,
-    backgroundColor: '#fff',
+    backgroundColor: c.surfaceAlt,
   },
   planOption: {
     flexDirection: 'row',
@@ -349,12 +345,13 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 12,
     paddingHorizontal: 12,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: c.line,
     marginBottom: 8,
+    backgroundColor: c.surface,
   },
-  planOptionActive: { borderColor: c.green, backgroundColor: c.green + '10' },
+  planOptionActive: { borderColor: '#0F7A2A', backgroundColor: '#F3F9F4' },
   planOptionText: { fontSize: 14, fontWeight: '700', color: c.ink },
   planOptionSub: { fontSize: 12, color: c.muted },
 }));

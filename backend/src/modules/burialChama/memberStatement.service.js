@@ -365,7 +365,7 @@ class MemberStatementService {
         beneficiaries: statement.beneficiaries,
         burial_cases: statement.burial_cases,
         footer: {
-          generated_by: 'Vericircle ChamaManager',
+          generated_by: 'VeriCircle',
           page: '1 of 1'
         }
       }

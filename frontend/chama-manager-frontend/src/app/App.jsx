@@ -3,6 +3,7 @@ import { RouterProvider } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import router from "./router/router";
 import RealtimeNotificationHost from "@/modules/notifications/components/RealtimeNotificationHost";
+import VeriCircleIntro from "@/shared/components/VeriCircleIntro";
 
 // Follows the app's light/dark switch (ThemeProvider toggles the "dark"
 // class on <html>) so plain toast.success / toast.error calls match the
@@ -67,6 +68,9 @@ export default function App() {
           },
         }}
       />
+
+      {/* Brand intro — plays once per session, click to skip. */}
+      <VeriCircleIntro />
 
       {/* Live notification popups (socket + polling fallback). */}
       <RealtimeNotificationHost router={router} onNavigate={(to) => router.navigate(to)} />

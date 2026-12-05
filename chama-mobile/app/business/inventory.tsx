@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { appAlert } from '@/src/components/DialogHost';
+import { appAlert, toastApi } from '@/src/components/DialogHost';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '../../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../../src/components/LoadingSkeleton';
 import EmptyState from '../../src/components/EmptyState';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
-import { useBusinessInventory, useCreateInventoryItem, useRestockItem } from '../../src/features/business/hooks';
+import { useBusinessInventory, useCreateInventoryItem, useRestockItem, useBusinessExtrasActions } from '../../src/features/business/hooks';
 import { BusinessItem } from '../../src/features/business/api';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { ThemeTokens } from '../../src/theme/tokens';
@@ -16,6 +16,7 @@ export default function BusinessInventoryScreen() {
   const query = useBusinessInventory();
   const createItem = useCreateInventoryItem();
   const restock = useRestockItem();
+  const extras = useBusinessExtrasActions();
   const [addOpen, setAddOpen] = useState(false);
   const [restockItem, setRestockItem] = useState<BusinessItem | null>(null);
   const [search, setSearch] = useState('');
@@ -78,6 +79,27 @@ export default function BusinessInventoryScreen() {
                       </Text>
                     </View>
                     <View style={styles.qtyWrap}>
+                      <Pressable
+                        onPress={() => {
+                          const listed = Boolean((item as any).marketplace_listed);
+                          const mutation = listed ? extras.unpublishItem : extras.publishItem;
+                          mutation.mutate(String(item._id), {
+                            onSuccess: () =>
+                              toastApi.success(listed ? t('bizUnpublished') : t('bizPublished')),
+                            onError: (e: any) =>
+                              appAlert(t('bizPublishFailed'), e?.response?.data?.message || e?.message || t('tryAgain')),
+                          });
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('bizMarketplace')}
+                      >
+                        <Ionicons
+                          name={(item as any).marketplace_listed ? 'globe' : 'globe-outline'}
+                          size={18}
+                          color={(item as any).marketplace_listed ? colors.green : colors.muted}
+                        />
+                      </Pressable>
                       <Text style={[styles.qty, low && styles.qtyLow]}>
                         {item.track_stock === false ? '∞' : qty}
                       </Text>

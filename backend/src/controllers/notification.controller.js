@@ -264,7 +264,8 @@ export const markNotificationsReadByRoute = async (req, res) => {
 export const getAllNotifications = async (req, res) => {
   try {
     const { category } = req.query;
-    const filter = { ...userScope(req), state: { $ne: 'archived' } };
+    const archived = req.query.archived === '1' || req.query.archived === 'true';
+    const filter = { ...userScope(req), state: archived ? 'archived' : { $ne: 'archived' } };
     if (category) filter.category = category;
 
     const notifications = await listQuery(filter, { created_at: -1 }, pageOf(req, 50));
@@ -302,6 +303,28 @@ export const markNotificationAsArchived = async (req, res) => {
     res.status(200).json({ success: true, data: notification, message: 'Notification archived' });
   } catch (error) {
     fail(res, 'Mark notification as archived error', error);
+  }
+};
+
+/**
+ * Restore an archived notification to the inbox.
+ * Returns to 'unread' when it was never read, otherwise 'read'.
+ */
+export const unarchiveNotification = async (req, res) => {
+  try {
+    const notification = await findOwned(req, req.params.notificationId);
+    if (!notification) return notFound(res);
+
+    if (notification.state === 'archived') {
+      notification.state = notification.read_at ? 'read' : 'unread';
+      notification.archived_at = null;
+      notification.updated_at = new Date();
+      await notification.save();
+    }
+
+    res.status(200).json({ success: true, data: notification, message: 'Notification unarchived' });
+  } catch (error) {
+    fail(res, 'Unarchive notification error', error);
   }
 };
 

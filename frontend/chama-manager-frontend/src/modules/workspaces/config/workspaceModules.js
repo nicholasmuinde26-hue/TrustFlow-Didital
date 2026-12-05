@@ -27,7 +27,7 @@ import { chatRegistration } from "@/modules/chat/index.js";
 import { meetingsRegistration } from "@/modules/meetings/index.js";
 import { pollsRegistration } from "@/modules/polls/index.js";
 
-// Canonical module -> route-prefix map lives in ChamaManager/shared so the
+// Canonical module -> route-prefix map lives in VeriCircle/shared so the
 // mobile app reads the same catalog instead of keeping a second copy.
 import SHARED_MODULE_ROUTES from "../../../../../../shared/moduleRoutes.json";
 

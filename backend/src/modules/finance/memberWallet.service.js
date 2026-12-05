@@ -8,6 +8,8 @@ import paymentEventBus from "../../payment/payment.event.bus.js";
 import { PAYMENT_EVENTS, PAYMENT_PROVIDER, PAYMENT_TYPE } from "../../payment/payment.constants.js";
 import AppError from "../../utils/AppError.js";
 import bcrypt from "bcryptjs";
+import { withTransaction } from "../../utils/transaction.js";
+import { sendB2cPayout } from "../../services/b2cPayout.service.js";
 
 const decimal = (value) => mongoose.Types.Decimal128.fromString(Number(value).toFixed(2));
 const amountNumber = (value) => Number(value?.toString?.() ?? value ?? 0);
@@ -94,10 +96,10 @@ export async function getMemberWalletPinStatus(userId) {
   };
 }
 
-const ensureWallet = (userId) => MemberWallet.findOneAndUpdate(
+const ensureWallet = (userId, session = null) => MemberWallet.findOneAndUpdate(
   { user_id: userId },
   { $setOnInsert: { user_id: userId, balance: decimal(0), reserved_balance: decimal(0) } },
-  { upsert: true, new: true }
+  { upsert: true, new: true, ...(session ? { session } : {}) }
 );
 
 export async function getMemberWallet(userId) {
@@ -202,13 +204,24 @@ export async function reconcileMemberWalletDeposit({ checkoutRequestId, success,
     });
     return entry;
   }
-  const updated = await MemberWalletEntry.findOneAndUpdate(
-    { _id: entry._id, status: "pending" },
-    { $set: { status: "completed", external_reference: receipt || null, completed_at: new Date() } },
-    { new: true }
-  );
+  // Entry settlement and balance credit must land together — a crash
+  // between them would show money as received with no balance, or the
+  // reverse on a retried callback.
+  const updated = await withTransaction(async (session) => {
+    const settled = await MemberWalletEntry.findOneAndUpdate(
+      { _id: entry._id, status: "pending" },
+      { $set: { status: "completed", external_reference: receipt || null, completed_at: new Date() } },
+      { new: true, ...(session ? { session } : {}) }
+    );
+    if (!settled) return null;
+    await MemberWallet.updateOne(
+      { user_id: entry.user_id },
+      { $inc: { balance: decimal(entry.amount) } },
+      session ? { session } : {}
+    );
+    return settled;
+  });
   if (!updated) return MemberWalletEntry.findById(entry._id);
-  await MemberWallet.updateOne({ user_id: entry.user_id }, { $inc: { balance: decimal(entry.amount) } });
   alertUser(entry.user_id, {
     title: "Wallet deposit received",
     message: `KES ${Number(entry.amount?.toString?.() ?? entry.amount).toLocaleString("en-KE")} has been added to your wallet.`,
@@ -262,7 +275,7 @@ export function registerMemberWalletPaymentListeners() {
 // The source key makes retrying a settlement unable to credit twice.
 export async function creditMemberWallet({ userId, amount, sourceType, sourceId, createdBy, externalReference, session = null }) {
   if (!userId || !sourceId) throw new AppError("Wallet recipient and source are required", 400);
-  await ensureWallet(userId);
+  await ensureWallet(userId, session);
   let created = true;
   let entry;
   try {
@@ -288,16 +301,39 @@ export async function initiateMemberWalletWithdrawal({ userId, amount, phoneNumb
   if (!phoneNumber) throw new AppError("M-Pesa phone number is required", 400);
   await verifyMemberWalletPin(userId, pin);
   await ensureWallet(userId);
-  const wallet = await MemberWallet.findOneAndUpdate(
-    { user_id: userId, balance: { $gte: decimal(value) } },
-    { $inc: { balance: decimal(-value), reserved_balance: decimal(value) } },
-    { new: true }
-  );
+  // Reserve the balance and open the ledger entry together — if the entry
+  // write failed after the reserve, money would be locked with no record.
+  const { wallet, entry } = await withTransaction(async (session) => {
+    const reserved = await MemberWallet.findOneAndUpdate(
+      { user_id: userId, balance: { $gte: decimal(value) } },
+      { $inc: { balance: decimal(-value), reserved_balance: decimal(value) } },
+      { new: true, ...(session ? { session } : {}) }
+    );
+    if (!reserved) return { wallet: null, entry: null };
+    const created = await MemberWalletEntry.create([{
+      user_id: userId, type: "withdrawal", amount: decimal(value), status: "pending",
+      phone_number: phoneNumber, created_by: userId,
+    }], session ? { session } : {});
+    return { wallet: reserved, entry: created[0] };
+  });
   if (!wallet) throw new AppError("Insufficient available wallet balance", 400);
-  const entry = await MemberWalletEntry.create({ user_id: userId, type: "withdrawal", amount: decimal(value), status: "pending", phone_number: phoneNumber, created_by: userId });
   try {
-    const response = await mpesaService.initiateB2cPayment({ amount: value, phoneNumber, remarks: "Member wallet withdrawal", occasion: `Wallet ${String(entry._id).slice(-12)}` });
-    entry.conversation_id = response.conversationId;
+    // Idempotent B2C: the wallet entry id is the idempotency key, so a
+    // retry after a timeout replays the existing attempt instead of
+    // double-paying. Member wallets aren't chama-scoped, so the payee
+    // cooling-off watch doesn't apply here.
+    const attempt = await sendB2cPayout({
+      idempotencyKey: `wallet-withdraw-${entry._id}`,
+      resourceType: "WALLET_WITHDRAWAL",
+      resourceId: entry._id,
+      amount: value,
+      phoneNumber,
+      remarks: "Member wallet withdrawal",
+      occasion: `Wallet ${String(entry._id).slice(-12)}`,
+      initiatedBy: userId,
+      enforcePayeeWatch: false,
+    });
+    entry.conversation_id = attempt.conversation_id;
     await entry.save();
     return { entry: entryView(entry), message: "Withdrawal submitted. Your wallet will update when M-Pesa confirms delivery." };
   } catch (error) {
@@ -310,23 +346,29 @@ export async function initiateMemberWalletWithdrawal({ userId, amount, phoneNumb
 }
 
 export async function reconcileMemberWalletWithdrawal({ conversationId, success, receipt, reason }) {
-  const entry = await MemberWalletEntry.findOneAndUpdate(
-    { conversation_id: conversationId, type: "withdrawal", status: "pending" },
-    { $set: {
-      status: success ? "completed" : "failed",
-      external_reference: receipt || null,
-      failure_reason: success ? null : reason || "M-Pesa did not complete the withdrawal",
-      completed_at: success ? new Date() : null,
-    } },
-    { new: true }
-  );
+  // Status flip and reserved-balance release are one unit of work.
+  const entry = await withTransaction(async (session) => {
+    const settled = await MemberWalletEntry.findOneAndUpdate(
+      { conversation_id: conversationId, type: "withdrawal", status: "pending" },
+      { $set: {
+        status: success ? "completed" : "failed",
+        external_reference: receipt || null,
+        failure_reason: success ? null : reason || "M-Pesa did not complete the withdrawal",
+        completed_at: success ? new Date() : null,
+      } },
+      { new: true, ...(session ? { session } : {}) }
+    );
+    if (!settled) return null;
+    await MemberWallet.updateOne(
+      { user_id: settled.user_id },
+      success
+        ? { $inc: { reserved_balance: decimal(-settled.amount) } }
+        : { $inc: { balance: decimal(settled.amount), reserved_balance: decimal(-settled.amount) } },
+      session ? { session } : {}
+    );
+    return settled;
+  });
   if (!entry) return null;
-  await MemberWallet.updateOne(
-    { user_id: entry.user_id },
-    success
-      ? { $inc: { reserved_balance: decimal(-entry.amount) } }
-      : { $inc: { balance: decimal(entry.amount), reserved_balance: decimal(-entry.amount) } }
-  );
   const amountText = `KES ${Number(entry.amount?.toString?.() ?? entry.amount).toLocaleString("en-KE")}`;
   alertUser(entry.user_id, success
     ? { title: "Wallet withdrawal sent", message: `${amountText} was sent to your M-Pesa.` }

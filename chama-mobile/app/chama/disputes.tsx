@@ -6,6 +6,7 @@ import ScreenHeader from '../../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../../src/components/LoadingSkeleton';
 import EmptyState from '../../src/components/EmptyState';
 import { Card, colors, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { CHIP_TONES, StatusPill, type ChipTone } from '../../src/components/kit';
 import { useWorkspace } from '../../src/workspace/WorkspaceContext';
 import { canManageDisputes } from '../../src/permissions/permissions';
 import { useDisputeActions, useDisputes } from '../../src/features/disputes/hooks';
@@ -24,13 +25,12 @@ const SUBJECT_TYPES: { value: DisputeSubjectType; labelKey: I18nKey }[] = [
 ];
 
 // Resolved at render time so the live `colors` proxy picks the active scheme.
-function statusColor(status: string): string {
+function statusTone(status: string): ChipTone {
   switch (status) {
-    case 'open': return colors.orange;
-    case 'investigating': return colors.green;
-    case 'resolved': return colors.positive;
-    case 'dismissed': return colors.muted;
-    default: return colors.muted;
+    case 'open': return 'amber';
+    case 'investigating': return 'teal';
+    case 'resolved': return 'green';
+    default: return 'red';
   }
 }
 
@@ -106,26 +106,26 @@ export default function DisputesScreen() {
       <View style={styles.actions}>
         {d.status === 'open' && (
           <Pressable
-            style={[styles.actionBtn, { backgroundColor: colors.green + '18' }]}
+            style={[styles.actionBtn, { backgroundColor: CHIP_TONES.teal.bg }]}
             onPress={() => setStatus(d, 'investigating')}
             disabled={busyId === d.id}
           >
-            <Text style={[styles.actionText, { color: colors.green }]}>{t('investigate')}</Text>
+            <Text style={[styles.actionText, { color: CHIP_TONES.teal.fg }]}>{t('investigate')}</Text>
           </Pressable>
         )}
         <Pressable
-          style={[styles.actionBtn, { backgroundColor: colors.positive + '18' }]}
+          style={[styles.actionBtn, { backgroundColor: CHIP_TONES.green.bg }]}
           onPress={() => { setNotes(''); setResolving({ dispute: d, status: 'resolved' }); }}
           disabled={busyId === d.id}
         >
-          <Text style={[styles.actionText, { color: colors.positive }]}>{t('resolve')}</Text>
+          <Text style={[styles.actionText, { color: CHIP_TONES.green.fg }]}>{t('resolve')}</Text>
         </Pressable>
         <Pressable
-          style={[styles.actionBtn, { backgroundColor: colors.muted + '18' }]}
+          style={[styles.actionBtn, { backgroundColor: CHIP_TONES.amber.bg }]}
           onPress={() => { setNotes(''); setResolving({ dispute: d, status: 'dismissed' }); }}
           disabled={busyId === d.id}
         >
-          <Text style={[styles.actionText, { color: colors.muted }]}>{t('dismiss')}</Text>
+          <Text style={[styles.actionText, { color: CHIP_TONES.amber.fg }]}>{t('dismiss')}</Text>
         </Pressable>
       </View>
     );
@@ -180,11 +180,11 @@ export default function DisputesScreen() {
           />
         ) : (
           disputes.map((d) => {
-            const color = statusColor(d.status);
+            const tone = statusTone(d.status);
             return (
               <Card key={d.id} style={styles.card}>
                 <View style={styles.cardTop}>
-                  <View style={[styles.statusDot, { backgroundColor: color }]} />
+                  <View style={[styles.statusDot, { backgroundColor: CHIP_TONES[tone].fg }]} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{d.title}</Text>
                     <Text style={styles.cardSub}>
@@ -194,9 +194,7 @@ export default function DisputesScreen() {
                       {canManage && d.raisedBy !== 'You' ? ` · ${t('byPrefix', { name: d.raisedBy })}` : ''}
                     </Text>
                   </View>
-                  <View style={[styles.chip, { backgroundColor: color + '22' }]}>
-                    <Text style={[styles.chipText, { color }]}>{d.status}</Text>
-                  </View>
+                  <StatusPill label={d.status} tone={tone} />
                 </View>
                 <Text style={styles.description}>{d.description}</Text>
                 {d.resolutionNotes ? (
@@ -322,15 +320,13 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   statusDot: { width: 10, height: 10, borderRadius: 5, marginTop: 5 },
   cardTitle: { fontSize: 15, fontWeight: '800', color: c.ink },
   cardSub: { fontSize: 12, color: c.muted, marginTop: 2 },
-  chip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  chipText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
   description: { fontSize: 13, color: c.ink, lineHeight: 19 },
   resolution: { fontSize: 12, color: c.positive, fontWeight: '600', marginTop: 4 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   actionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, minHeight: 40, justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '700' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
+  modalCard: { backgroundColor: c.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
   modalTitle: { fontSize: 18, fontWeight: '800', color: c.ink },
   modalLabel: { fontSize: 13, fontWeight: '600', color: c.muted },
   modalCancel: { fontSize: 14, fontWeight: '600', color: c.muted },
@@ -342,7 +338,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: c.ink,
-    backgroundColor: '#fff',
+    backgroundColor: c.surface,
   },
   textArea: { minHeight: 90, textAlignVertical: 'top' },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

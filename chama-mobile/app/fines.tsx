@@ -8,6 +8,7 @@ import api, { unwrap } from '../src/api/client';
 import ScreenHeader from '../src/components/ScreenHeader';
 import EmptyState from '../src/components/EmptyState';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { CHIP_TONES } from '../src/components/kit';
 import { useWorkspace } from '../src/workspace/WorkspaceContext';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { ThemeTokens } from '../src/theme/tokens';
@@ -49,9 +50,9 @@ function fmtDate(value?: string): string {
 }
 
 const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
-  outstanding: { bg: '#fee2e2', fg: '#dc2626' },
-  paid: { bg: '#dcfce7', fg: '#15803d' },
-  waived: { bg: '#e2e8f0', fg: '#64748b' },
+  outstanding: CHIP_TONES.red,
+  paid: CHIP_TONES.green,
+  waived: { bg: '#E8F0EA', fg: '#4F6455' },
 };
 
 export default function FinesScreen() {
@@ -87,7 +88,7 @@ export default function FinesScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('finesTitle')} subtitle={t('finesSub')} />
+      <ScreenHeader title={t('finesTitle')} subtitle={t('finesSub')} assistant />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
@@ -213,7 +214,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     color: c.muted, fontSize: 10, fontWeight: '800',
     letterSpacing: 0.5, textTransform: 'uppercase',
   },
-  totalValue: { color: c.ink, fontSize: 15, fontWeight: '900' },
+  totalValue: { color: c.ink, fontSize: 15, fontWeight: '900', fontVariant: ['tabular-nums'] },
   consoleBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: c.white, borderRadius: 16,
@@ -230,7 +231,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   fineReason: { color: c.ink, fontSize: 15, fontWeight: '800' },
   fineMeta: { color: c.muted, fontSize: 12, marginTop: 3 },
   fineAmountWrap: { alignItems: 'flex-end', gap: 6 },
-  fineAmount: { color: c.ink, fontSize: 16, fontWeight: '900' },
+  fineAmount: { color: c.ink, fontSize: 16, fontWeight: '900', fontVariant: ['tabular-nums'] },
   statusPill: { borderRadius: 100, paddingVertical: 3, paddingHorizontal: 9 },
   statusText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.4, textTransform: 'uppercase' },
   paidNote: { color: c.muted, fontSize: 12 },

@@ -14,11 +14,23 @@ import {
   getMeController,
   updateMeController,
   getOtpChannelsController,
+  completeProfileController,
   createAuthHandoffController,
   redeemAuthHandoffController,
   googleSignInController,
 } from './auth.controller.js';
 import { requireRegistrationOpen } from '../../services/platformSettings.service.js';
+import { validate } from '../../middleware/validate.middleware.js';
+import {
+  sendOtpSchema,
+  verifyOtpSchema,
+  registerSchema,
+  loginSchema,
+  refreshSchema,
+  googleSignInSchema,
+  authHandoffSchema,
+  completeProfileSchema,
+} from '../../middleware/validation.schemas.js';
 
 import { protect } from '../../middleware/auth.middleware.js';
 
@@ -51,7 +63,7 @@ router.get('/otp-channels', otpSendLimiter, getOtpChannelsController);
 
 // phone, so this is abusable against third parties, not just against us.
 
-router.post('/send-otp', otpSendLimiter, sendOtpController);
+router.post('/send-otp', otpSendLimiter, validate({ body: sendOtpSchema }), sendOtpController);
 
 /**
  * @route   POST /api/auth/verify-otp
@@ -64,28 +76,28 @@ router.post('/send-otp', otpSendLimiter, sendOtpController);
 
 // auth.service.js.
 
-router.post('/verify-otp', otpVerifyLimiter, verifyOtpController);
+router.post('/verify-otp', otpVerifyLimiter, validate({ body: verifyOtpSchema }), verifyOtpController);
 
 /**
  * @route   POST /api/auth/refresh
  * @desc    Exchange a valid Refresh Token for a new short-lived Access Token
  * @access  Public
  */
-router.post('/refresh', authLimiter, refreshTokenController);
+router.post('/refresh', authLimiter, validate({ body: refreshSchema }), refreshTokenController);
 
 /**
  * @route   POST /api/auth/register
  * @desc    Validate registration details & send security OTP code (Step 1 of 2)
  * @access  Public
  */
-router.post('/register', authLimiter, requireRegistrationOpen, registerController);
+router.post('/register', authLimiter, requireRegistrationOpen, validate({ body: registerSchema }), registerController);
 
 /**
  * @route   POST /api/auth/login
  * @desc    Verify phone & password, then send security OTP code (Step 1 of 2)
  * @access  Public
  */
-router.post('/login', authLimiter, loginController);
+router.post('/login', authLimiter, validate({ body: loginSchema }), loginController);
 
 /**
  * @route   POST /api/auth/google
@@ -94,12 +106,12 @@ router.post('/login', authLimiter, loginController);
  *          so the client can prefill the normal register flow.
  * @access  Public
  */
-router.post('/google', authLimiter, googleSignInController);
+router.post('/google', authLimiter, validate({ body: googleSignInSchema }), googleSignInController);
 
 // Cross-app session handoff. Codes are one-time, expire after 60 seconds,
 // and are redeemed for a fresh session by the destination app.
 router.post('/handoff', protect, authLimiter, createAuthHandoffController);
-router.post('/handoff/redeem', authLimiter, redeemAuthHandoffController);
+router.post('/handoff/redeem', authLimiter, validate({ body: authHandoffSchema }), redeemAuthHandoffController);
 
 // ========================================
 // PROTECTED ROUTES
@@ -118,5 +130,30 @@ router.get('/me', protect, getMeController);
  * @access  Private (Requires valid Bearer Access Token)
  */
 router.patch('/me', protect, updateMeController);
+
+/**
+ * @route   POST /api/auth/complete-profile
+ * @desc    Phone-first sign-up step 2: set name, birth year and intent
+ *          on the verified account. Idempotent.
+ * @access  Private
+ */
+router.post('/complete-profile', protect, validate({ body: completeProfileSchema }), completeProfileController);
+
+// ========================================
+// TRUSTED DEVICES (verification L1)
+// ========================================
+//
+// Devices are bound implicitly when a client passes `deviceId` on
+// login/verify-otp; these endpoints list and revoke them. Revoking a
+// device does not kill sessions directly — tokensValidAfter handles
+// that — but it drops the account below L1 until a device is re-bound.
+
+import {
+  listDevicesController,
+  revokeDeviceController,
+} from '../verification/verification.controller.js';
+
+router.get('/devices', protect, listDevicesController);
+router.delete('/devices/:deviceId', protect, revokeDeviceController);
 
 export default router;

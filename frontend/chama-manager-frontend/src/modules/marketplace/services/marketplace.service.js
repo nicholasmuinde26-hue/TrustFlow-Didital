@@ -2,7 +2,7 @@ import api from "@/app/services/api";
 
 export const marketplaceService = {
   // ==========================================================================
-  // PUBLIC MARKETPLACE (admin + merchant calls stay in ChamaManager, where login lives)
+  // PUBLIC MARKETPLACE (admin + merchant calls stay in VeriCircle, where login lives)
   // ==========================================================================
   async getCategories() {
     const { data } = await api.get("/marketplace/categories");
@@ -20,7 +20,7 @@ export const marketplaceService = {
   },
 
   async getRetailStores() {
-    const { data } = await api.get("/retail/sellers");
+    const { data } = await api.get("/marketplace/retail/sellers");
     return data.data || [];
   },
 
@@ -49,7 +49,7 @@ export const marketplaceService = {
     return data.data || null;
   },
 
-  // Authenticated merchant operations stay on the ChamaManager API.
+  // Authenticated merchant operations stay on the VeriCircle API.
   async getMerchantStatus(businessId) {
     const { data } = await api.get(`/businesses/${businessId}/marketplace/status`);
     return data.data || [];

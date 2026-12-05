@@ -460,6 +460,9 @@ class BurialChamaSetupWizardService {
         mpesa_config: step9.mpesa_config || {},
         ussd_enabled: true
       },
+      // Only written when the wizard collected fundraising settings — an
+      // absent key preserves whatever the profile already has.
+      ...(step9.fundraising_rules ? { fundraising_rules: step9.fundraising_rules } : {}),
       communication_rules: step10.communication_rules || {},
       status: 'draft'
     };

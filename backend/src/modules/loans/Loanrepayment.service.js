@@ -11,6 +11,7 @@ import mpesaService from '../../payment/providers/mpesa/mpesa.service.js';
 import paymentService from '../../payment/payment.service.js';
 import { PAYMENT_PROVIDER } from '../../payment/payment.constants.js';
 import { verifyMemberWalletPin, creditMemberWallet } from '../finance/memberWallet.service.js';
+import { withTransaction } from '../../utils/transaction.js';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -124,53 +125,63 @@ async function closeLoan(loan, userId) {
  * entry, recalculates the schedule, and closes the loan if it's now
  * fully settled. Spec sections 14, 15, 19.
  */
-export async function recordRepayment({ chama, loanId, amount, source, externalReference, recordedBy, membershipIdOverride = null }) {
-  const numericAmount = Number(amount);
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-    throw new AppError('Repayment amount must be greater than zero', 400);
-  }
-
-  const loan = await ChamaLoan.findOne({ _id: loanId, chama_id: chama._id });
-  if (!loan) throw new AppError('Loan not found', 404);
-  if (!OPEN_FOR_REPAYMENT.includes(loan.status)) {
-    throw new AppError(`Loan is not currently open for repayment (status: ${loan.status})`, 400);
-  }
-
-  const policy = await getOrCreatePolicy(chama._id);
-  const allocation = allocatePayment(loan, policy, numericAmount);
-
-  const payment = await LoanPayment.create({
-    chama_id: chama._id,
-    loan_id: loan._id,
-    membership_id: membershipIdOverride || loan.membership_id,
-    amount: numericAmount,
-    allocation,
-    source,
-    reference: paymentReference(),
-    external_reference: externalReference || null,
-    recorded_by: recordedBy,
-  });
-
-  const { isDefault } = recalculateSchedule(loan, policy);
-
-  if (isFullyClosed(loan)) {
-    await closeLoan(loan, recordedBy);
-    loan.closure.final_payment_id = payment._id;
-  } else if (isDefault) {
-    if (loan.status !== LOAN_STATUS.DEFAULTED) {
-      loan.status = LOAN_STATUS.DEFAULTED;
+export async function recordRepayment({ chama, loanId, amount, source, externalReference, recordedBy, membershipIdOverride = null, session = null }) {
+  const work = async (tx) => {
+    const opts = tx ? { session: tx } : {};
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      throw new AppError('Repayment amount must be greater than zero', 400);
     }
-  } else if (loan.default_info.days_late > 0) {
-    loan.status = LOAN_STATUS.OVERDUE;
-  } else {
-    loan.status = LOAN_STATUS.PARTIALLY_REPAID;
-  }
 
-  payment.balance_after = { ...loan.balances };
-  await payment.save();
+    const loan = await ChamaLoan.findOne({ _id: loanId, chama_id: chama._id }, null, opts);
+    if (!loan) throw new AppError('Loan not found', 404);
+    if (!OPEN_FOR_REPAYMENT.includes(loan.status)) {
+      throw new AppError(`Loan is not currently open for repayment (status: ${loan.status})`, 400);
+    }
 
-  await loanAccounting.postRepayment({ chama, loan, payment, userId: recordedBy });
-  await loan.save();
+    const policy = await getOrCreatePolicy(chama._id);
+    const allocation = allocatePayment(loan, policy, numericAmount);
+
+    const payment = await LoanPayment.create([{
+      chama_id: chama._id,
+      loan_id: loan._id,
+      membership_id: membershipIdOverride || loan.membership_id,
+      amount: numericAmount,
+      allocation,
+      source,
+      reference: paymentReference(),
+      external_reference: externalReference || null,
+      recorded_by: recordedBy,
+    }], opts).then((docs) => docs[0]);
+
+    const { isDefault } = recalculateSchedule(loan, policy);
+
+    if (isFullyClosed(loan)) {
+      await closeLoan(loan, recordedBy);
+      loan.closure.final_payment_id = payment._id;
+    } else if (isDefault) {
+      if (loan.status !== LOAN_STATUS.DEFAULTED) {
+        loan.status = LOAN_STATUS.DEFAULTED;
+      }
+    } else if (loan.default_info.days_late > 0) {
+      loan.status = LOAN_STATUS.OVERDUE;
+    } else {
+      loan.status = LOAN_STATUS.PARTIALLY_REPAID;
+    }
+
+    payment.balance_after = { ...loan.balances };
+    await payment.save(opts);
+
+    await loanAccounting.postRepayment({ chama, loan, payment, userId: recordedBy, session: tx });
+    await loan.save(opts);
+
+    return { loan, payment };
+  };
+
+  // Payment row, schedule mutation, GL journal and loan status are one
+  // unit of work. Callers already inside a transaction pass their session
+  // so the repayment joins it instead of opening a nested one.
+  const { loan, payment } = session ? await work(session) : await withTransaction(work);
 
   await createAuditLog({
     actorUserId: recordedBy,
@@ -179,7 +190,7 @@ export async function recordRepayment({ chama, loanId, amount, source, externalR
     action: loan.status === LOAN_STATUS.CLOSED ? AUDIT_ACTIONS.LOAN_CLOSED : AUDIT_ACTIONS.LOAN_REPAID,
     resourceType: 'ChamaLoan',
     resourceId: loan._id,
-    after: { amount: numericAmount, allocation, status: loan.status, source },
+    after: { amount: Number(amount), allocation: payment.allocation, status: loan.status, source },
   }).catch(() => null);
 
   return { loan, payment };
@@ -327,15 +338,20 @@ export async function reconcileStkRepayment(callback) {
     return true;
   }
 
-  await loan.save();
-
-  await recordRepayment({
-    chama: { _id: loan.chama_id },
-    loanId: loan._id,
-    amount,
-    source: 'mpesa',
-    externalReference: callback.mpesaReceiptNumber,
-    recordedBy: pending?.initiated_by || null,
+  // Clearing the pending STK marker and booking the repayment must be one
+  // unit — otherwise a crash leaves the callback consumed with no payment
+  // recorded (and a retry can't happen: the marker is already gone).
+  await withTransaction(async (session) => {
+    await loan.save(session ? { session } : {});
+    await recordRepayment({
+      chama: { _id: loan.chama_id },
+      loanId: loan._id,
+      amount,
+      source: 'mpesa',
+      externalReference: callback.mpesaReceiptNumber,
+      recordedBy: pending?.initiated_by || null,
+      session,
+    });
   });
 
   return true;

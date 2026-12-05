@@ -33,7 +33,7 @@ import ActionRequiredModal from "./ActionRequiredModal";
  * until the page has been opened, and stops once the badge is cleared.
  *
  * It also refreshes the bell instantly and puts the unread count in the
- * browser tab title, e.g. "(3) Chama Manager".
+ * browser tab title, e.g. "(3) VeriCircle".
  *
  * Mounted once in App.jsx. It renders only the officials' attention popup.
  */

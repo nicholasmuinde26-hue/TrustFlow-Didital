@@ -71,7 +71,7 @@ const approvalRequestSchema = new mongoose.Schema(
 
     eligible_roles: {
       type: [String],
-      enum: ['chairperson', 'secretary', 'treasurer', 'vice_chairperson', 'member'],
+      enum: ['chairperson', 'secretary', 'treasurer', 'vice_chairperson', 'auditor', 'committee_member', 'member'],
       default: ['chairperson', 'secretary', 'treasurer'],
     },
 

@@ -354,7 +354,7 @@ function HomeHero({ persona, firstName, isSuperAdmin, invitationCount, pendingCo
       cta: null,
     },
     new: {
-      eyebrow: "Welcome to ChamaManager",
+      eyebrow: "Welcome to VeriCircle",
       title: "Let's get you set up",
       text: "Request a verified workspace for your group, or join one you were invited to.",
       cta: null,

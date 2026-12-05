@@ -49,6 +49,22 @@ const financeApi = {
     );
   },
 
+  // Unmatched C2B payments — money that hit the Paybill with an account
+  // number we couldn't parse. Treasurer/chairperson only.
+  unmatchedPayments(workspaceId, params = {}) {
+    return api.get(
+      `/workspaces/${workspaceId}/finance/unmatched-payments`,
+      { params }
+    );
+  },
+
+  assignUnmatchedPayment(workspaceId, paymentId, payload) {
+    return api.post(
+      `/workspaces/${workspaceId}/finance/unmatched-payments/${paymentId}/assign`,
+      payload
+    );
+  },
+
   ledger(workspaceId, params = {}) {
     return api.get(
       `/workspaces/${workspaceId}/finance/ledger`,
@@ -217,6 +233,12 @@ const financeApi = {
 
   addReconciliationLines(workspaceId, sessionId, lines) {
     return api.post(`/workspaces/${workspaceId}/finance/reconciliation/sessions/${sessionId}/lines`, { lines });
+  },
+
+  // Bulk-load statement lines from a bank CSV export (Equity, KCB,
+  // Co-operative Bank or a generic layout).
+  importReconciliationStatement(workspaceId, sessionId, payload) {
+    return api.post(`/workspaces/${workspaceId}/finance/reconciliation/sessions/${sessionId}/import`, payload);
   },
 
   autoMatchReconciliation(workspaceId, sessionId) {

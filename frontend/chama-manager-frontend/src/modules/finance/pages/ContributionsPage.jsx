@@ -67,6 +67,8 @@ export default function ContributionsPage() {
   const [burialProfile, setBurialProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState(null);
+  const [unmatchedReal, setUnmatchedReal] = useState([]);
+  const [assignTarget, setAssignTarget] = useState(null);
 
   const load = useCallback(async () => {
     if (!workspaceId || !canSeeAll) return;
@@ -84,6 +86,20 @@ export default function ContributionsPage() {
     window.addEventListener("finance:updated", load);
     return () => { clearInterval(timer); window.removeEventListener("finance:updated", load); };
   }, [load, permsLoading, canSeeAll]);
+
+  // Unmatched M-Pesa payments paid from this chama's members' phones —
+  // the treasurer's assignment queue. Silent-empty for anyone the
+  // endpoint doesn't authorize.
+  const loadUnmatched = useCallback(async () => {
+    if (!workspaceId || !canRecordForOthers || isBurialChama) { setUnmatchedReal([]); return; }
+    setUnmatchedReal(await financeService.listUnmatchedPayments(workspaceId));
+  }, [workspaceId, canRecordForOthers, isBurialChama]);
+
+  useEffect(() => {
+    loadUnmatched();
+    window.addEventListener("finance:updated", loadUnmatched);
+    return () => window.removeEventListener("finance:updated", loadUnmatched);
+  }, [loadUnmatched]);
 
   useEffect(() => {
     if (!isBurialChama || !workspaceId) {
@@ -731,7 +747,33 @@ export default function ContributionsPage() {
             </ul>
           </Card>
 
-          {unmatched.length > 0 && (
+          {unmatchedReal.length > 0 && (
+            <Card className="border-amber-200 p-4 dark:border-amber-deep-text/30">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold"><AlertTriangle size={14} className="text-amber-600" /> Unmatched M-Pesa payments</h2>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">{unmatchedReal.length}</span>
+              </div>
+              <p className="mb-2 text-[11px] text-slate-500 dark:text-mist-muted">
+                Money arrived on the Paybill from a member's phone but the account number didn't match anyone. Assign each payment to the right member — the reason is recorded in the audit log.
+              </p>
+              <ul className="space-y-3">
+                {unmatchedReal.map((p) => (
+                  <li key={p._id} className="text-xs">
+                    <div className="flex justify-between"><span className="font-bold">{p.payer_name || p.msisdn}</span><span className="font-black">KES {fmt(p.amount)}</span></div>
+                    <p className="font-mono text-[10px] text-slate-400">
+                      {p.mpesa_receipt_number} · {p.msisdn}{p.bill_ref_number ? ` · ref “${p.bill_ref_number}”` : ""}
+                    </p>
+                    {p.match_note && <p className="mt-0.5 text-[10px] text-slate-400">{p.match_note}</p>}
+                    <button onClick={() => setAssignTarget(p)} className="mt-1.5 rounded-lg border border-amber-300 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition hover:bg-amber-50 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-950/40">
+                      Assign to member…
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {unmatchedReal.length === 0 && unmatched.length > 0 && (
             <Card className="border-amber-200 p-4 dark:border-amber-deep-text/30">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="flex items-center gap-1.5 text-sm font-bold"><AlertTriangle size={14} className="text-amber-600" /> Unmatched payments</h2>
@@ -800,6 +842,9 @@ export default function ContributionsPage() {
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} rows={rows} recordUrl={recordUrl} />
       <OfflineModal open={offlineOpen} onClose={() => setOfflineOpen(false)} rows={rows}
         onSave={(item) => { setOfflineQueue((x) => [...x, { ...item, id: String(Date.now()) }]); toast.success("Saved on this device"); setOfflineOpen(false); }} />
+      <AssignPaymentModal payment={assignTarget} rows={rows} workspaceId={workspaceId}
+        onClose={() => setAssignTarget(null)}
+        onAssigned={(id) => { setUnmatchedReal((list) => list.filter((p) => p._id !== id)); setAssignTarget(null); }} />
       <MpesaStkModal isOpen={stkOpen} onClose={() => setStkOpen(false)} chamaId={workspaceId} title="Request a contribution via M-Pesa" onSuccess={load} />
     </div>
   );
@@ -880,6 +925,49 @@ function StatementDrawer({ row, onClose, payments, groupName, cycle, onReceipt }
         {mine.length === 0 && <li className="py-6 text-center text-xs text-slate-400">No payments recorded yet.</li>}
       </ul>
     </Drawer>
+  );
+}
+
+function AssignPaymentModal({ payment, rows, workspaceId, onClose, onAssigned }) {
+  const [membershipId, setMembershipId] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setMembershipId(""); setReason(""); setSaving(false); }, [payment]);
+  if (!payment) return null;
+
+  const submit = async () => {
+    if (!membershipId || reason.trim().length < 5) return;
+    setSaving(true);
+    try {
+      await financeService.assignUnmatchedPayment(workspaceId, payment._id, { membershipId, reason: reason.trim() });
+      toast.success("Payment assigned to member");
+      window.dispatchEvent(new Event("finance:updated"));
+      onAssigned(payment._id);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Couldn't assign the payment. Please try again.");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Assign unmatched payment" subtitle={`KES ${fmt(payment.amount)} · ${payment.mpesa_receipt_number} · from ${payment.payer_name || payment.msisdn}`}>
+      <label className="block text-xs font-bold">Member
+        <select value={membershipId} onChange={(e) => setMembershipId(e.target.value)} className={`${inputCls} mt-1`}>
+          <option value="">Choose a member…</option>
+          {rows.map((r) => <option key={r.id} value={r.id}>{r.name}{r.phone ? ` · ${r.phone}` : ""}</option>)}
+        </select>
+      </label>
+      <label className="mt-3 block text-xs font-bold">Reason (required, kept in the audit log)
+        <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className={`${inputCls} mt-1`}
+          placeholder="For example: member paid from a different phone / typo in the account number" />
+      </label>
+      <div className="mt-4 flex justify-end gap-2">
+        <button onClick={onClose} className={btnGhost}>Cancel</button>
+        <button disabled={saving || !membershipId || reason.trim().length < 5} onClick={submit} className={btnPrimary}>
+          {saving ? "Assigning…" : "Assign payment"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

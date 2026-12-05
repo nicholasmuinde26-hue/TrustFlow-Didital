@@ -3,6 +3,8 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { appAlert } from '@/src/components/DialogHost';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import api, { unwrap } from '../../src/api/client';
 import ScreenHeader from '../../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../../src/components/LoadingSkeleton';
 import EmptyState from '../../src/components/EmptyState';
@@ -44,8 +46,10 @@ export default function WelfareCoverScreen() {
     void householdsQuery.refetch();
   };
 
-  const loading = isOfficial ? householdsQuery.isLoading : coverageQuery.isLoading;
-  const errored = isOfficial ? householdsQuery.isError : coverageQuery.isError;
+  // Members render the dashboard immediately — the cover strip fills in
+  // once coverage loads, and shortcuts don't depend on it.
+  const loading = isOfficial && householdsQuery.isLoading;
+  const errored = isOfficial && householdsQuery.isError;
   const households = householdsQuery.data?.households || [];
 
   return (
@@ -118,70 +122,114 @@ export default function WelfareCoverScreen() {
               url={`https://app.chamamanager.co.ke/workspace/${workspaceId}/burial-households`}
             />
           </>
-        ) : coverage ? (
-          <>
-            <Card style={styles.coverCard}>
-              {meta && (
-                <View style={styles.coverTop}>
-                  <Ionicons name={meta.icon} size={26} color={meta.color} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.coverStatus, { color: meta.color }]}>{t(meta.key)}</Text>
-                    {coverage.lapse_reason ? (
-                      <Text style={styles.coverReason}>{coverage.lapse_reason}</Text>
-                    ) : null}
-                  </View>
-                </View>
-              )}
-              {coverage.status === 'waiting_period' && coverage.days_remaining != null && (
-                <Text style={styles.coverMeta}>
-                  {t('coverBeginsIn', { days: coverage.days_remaining })}
-                </Text>
-              )}
-              {(coverage.arrears_amount ?? 0) > 0 && (
-                <Text style={styles.coverMeta}>
-                  {t('arrearsOutstanding', { amount: formatKes(coverage.arrears_amount), months: coverage.arrears_months ?? 0 })}
-                </Text>
-              )}
-              {coverage.covered_since && coverage.status === 'covered' && (
-                <Text style={styles.coverMeta}>
-                  {t('coveredSinceLong', { date: new Date(coverage.covered_since).toLocaleDateString('en-KE', { day: 'numeric', month: 'long', year: 'numeric' }) })}
-                </Text>
-              )}
-              {coverage.household?.name && (
-                <Text style={styles.coverMeta}>{t('householdLabel', { name: coverage.household.name })}</Text>
-              )}
-            </Card>
-
-            {(coverage.dependants?.length ?? 0) > 0 && (
-              <>
-                <Text style={styles.sectionLabel}>{t('coveredDependants')}</Text>
-                {coverage.dependants!.map((d, i) => (
-                  <Card key={i} style={styles.depCard}>
-                    <Ionicons name="heart" size={16} color={colors.red} />
-                    <Text style={styles.depName}>
-                      {[d.first_name, d.last_name].filter(Boolean).join(' ') || t('dependantFallback')}
-                    </Text>
-                    <Text style={styles.depRel}>{d.relationship || ''}</Text>
-                  </Card>
-                ))}
-              </>
-            )}
-
-            <Pressable style={styles.statementBtn} onPress={() => router.push('/chama/member-statement' as any)}>
-              <Ionicons name="document-text-outline" size={18} color={colors.green} />
-              <Text style={styles.statementBtnText}>{t('viewFullStatement')}</Text>
-              <Ionicons name="chevron-forward" size={16} color={colors.green} />
-            </Pressable>
-          </>
         ) : (
-          <EmptyState
-            icon="shield-outline"
-            title={t('coverUnavailable')}
-            description={t('coverUnavailableDesc')}
-          />
+          <MemberWelfareDashboard coverage={coverage} meta={meta} workspaceId={workspaceId} />
         )}
       </ScrollView>
     </Screen>
+  );
+}
+
+// Member-facing "Welfare & Cover" dashboard — the programme-level view.
+// Personal cover detail (status, dependants, arrears) lives on /chama/my-cover.
+function MemberWelfareDashboard({
+  coverage,
+  meta,
+  workspaceId,
+}: {
+  coverage: any;
+  meta: { key: I18nKey; color: string; icon: keyof typeof Ionicons.glyphMap } | null;
+  workspaceId?: string;
+}) {
+  const { t } = useI18n();
+  const casesQuery = useQuery({
+    queryKey: ['burial-cases', workspaceId],
+    enabled: Boolean(workspaceId),
+    queryFn: async () => {
+      const res = unwrap<any>(await api.get(`/burial-chama/chama/${workspaceId}/cases`));
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.cases)) return res.cases;
+      if (Array.isArray(res?.data)) return res.data;
+      return [];
+    },
+    staleTime: 60_000,
+  });
+  const cases: any[] = Array.isArray(casesQuery.data) ? casesQuery.data : [];
+  const recent = cases.slice(0, 3);
+
+  const caseName = (c: any) =>
+    c?.deceased?.full_name || c?.deceased_name || c?.case_number || t('burialCaseFallback');
+
+  return (
+    <>
+      {/* Personal cover strip → My Cover detail screen */}
+      <Pressable
+        style={({ pressed }) => [styles.memberCoverCard, pressed && { opacity: 0.9 }]}
+        onPress={() => router.push('/chama/my-cover' as any)}
+        accessibilityRole="button"
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={styles.memberCoverTitle}>{t('welfareAndCover')}</Text>
+          <Text style={styles.memberCoverSub}>
+            {meta ? t(meta.key) : t('statusPending')}
+            {(coverage?.dependants?.length ?? 0) > 0
+              ? ` · ${coverage.dependants.length} ${t('coveredDependants').toLowerCase()}`
+              : ''}
+          </Text>
+        </View>
+        <View style={styles.memberCoverCta}>
+          <Text style={styles.memberCoverCtaText}>{t('viewMyCover')}</Text>
+          <Ionicons name="chevron-forward" size={14} color={colors.green} />
+        </View>
+      </Pressable>
+
+      {/* Recent cases */}
+      {recent.length > 0 && (
+        <>
+          <Text style={styles.sectionLabel}>{t('recentCases')}</Text>
+          {recent.map((c: any) => (
+            <Pressable
+              key={c._id || c.id}
+              style={({ pressed }) => [styles.rowCard, pressed && { opacity: 0.85 }]}
+              onPress={() => router.push('/chama/burial-cases' as any)}
+              accessibilityRole="button"
+            >
+              <Ionicons name="medical-outline" size={18} color={colors.red} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle} numberOfLines={1}>{caseName(c)}</Text>
+                <Text style={styles.rowSub}>{String(c.status || '').replace(/_/g, ' ')}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+            </Pressable>
+          ))}
+        </>
+      )}
+
+      {/* Welfare shortcuts */}
+      <Text style={styles.sectionLabel}>{t('welfareShortcuts')}</Text>
+      <Card style={styles.shortcutCard}>
+        <ShortcutRow icon="cash-outline" title={t('welfareContributions')} sub={t('welfareContributionsSub')} onPress={() => router.push('/contributions' as any)} />
+        <View style={styles.divider} />
+        <ShortcutRow icon="exit-outline" title={t('casePayouts')} sub={t('casePayoutsSub')} onPress={() => router.push('/chama/burial-cases?tab=payouts' as any)} />
+        <View style={styles.divider} />
+        <ShortcutRow icon="medkit-outline" title={t('burialCases')} sub={t('burialCasesSub')} onPress={() => router.push('/chama/burial-cases' as any)} />
+        <View style={styles.divider} />
+        <ShortcutRow icon="document-text-outline" title={t('myStatement')} sub={t('memberStmtSub')} onPress={() => router.push('/chama/member-statement' as any)} />
+      </Card>
+    </>
+  );
+}
+
+function ShortcutRow({ icon, title, sub, onPress }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub: string; onPress: () => void }) {
+  return (
+    <Pressable style={({ pressed }) => [styles.shortcutRow, pressed && { opacity: 0.7 }]} onPress={onPress} accessibilityRole="button">
+      <Ionicons name={icon} size={18} color={colors.green} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.shortcutTitle}>{title}</Text>
+        <Text style={styles.shortcutSub}>{sub}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+    </Pressable>
   );
 }
 
@@ -288,32 +336,24 @@ function ArrearsAgeingSection() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { padding: 16, paddingBottom: 40, gap: 12 },
-  coverCard: { padding: 18, gap: 10 },
-  coverTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  coverStatus: { fontSize: 18, fontWeight: '800' },
-  coverReason: { fontSize: 13, color: c.muted, marginTop: 2 },
-  coverMeta: { fontSize: 13, color: c.muted },
   sectionLabel: { fontSize: 13, fontWeight: '800', color: c.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 6 },
-  depCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 13 },
-  depName: { flex: 1, fontSize: 14, fontWeight: '700', color: c.ink },
-  depRel: { fontSize: 12, color: c.muted, textTransform: 'capitalize' },
-  statementBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1.5,
-    borderColor: c.green,
-    borderRadius: 14,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-  statementBtnText: { color: c.green, fontSize: 14, fontWeight: '800' },
   rowCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   rowTitle: { fontSize: 15, fontWeight: '700', color: c.ink },
   rowSub: { fontSize: 12, color: c.muted, marginTop: 2 },
   rowMembers: { fontSize: 12, color: c.muted, marginTop: 4 },
+  memberCoverCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: c.green, borderRadius: 18, padding: 16,
+  },
+  memberCoverTitle: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  memberCoverSub: { color: 'rgba(255,255,255,0.8)', fontSize: 12, marginTop: 3, textTransform: 'capitalize' },
+  memberCoverCta: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: '#fff', borderRadius: 100, paddingVertical: 7, paddingHorizontal: 12 },
+  memberCoverCtaText: { color: c.green, fontSize: 12, fontWeight: '800' },
+  shortcutCard: { paddingVertical: 4 },
+  shortcutRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
+  shortcutTitle: { fontSize: 14, fontWeight: '700', color: c.ink },
+  shortcutSub: { fontSize: 11, color: c.muted, marginTop: 1 },
+  divider: { height: 1, backgroundColor: c.line, marginLeft: 44 },
   arrearsCard: { padding: 16, gap: 10 },
   arrearsHeader: { gap: 2 },
   arrearsTitle: { fontSize: 15, fontWeight: '800', color: c.ink },

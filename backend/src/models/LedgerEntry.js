@@ -411,6 +411,22 @@ ledgerEntrySchema.set('toJSON', {
 // EXPORT MODEL
 // ========================================
 
+// ========================================
+// IMMUTABILITY — the ledger is append-only
+// ========================================
+//
+// Ledger entries are the double-entry record of truth. Corrections are
+// reversing entries, never deletes. Block every Mongoose delete path.
+// ========================================
+
+const blockLedgerDelete = function () {
+  throw new Error(`${this.constructor.modelName} records are immutable — post a reversing entry instead of deleting`);
+};
+
+ledgerEntrySchema.pre('deleteOne', blockLedgerDelete);
+ledgerEntrySchema.pre('deleteMany', blockLedgerDelete);
+ledgerEntrySchema.pre('findOneAndDelete', blockLedgerDelete);
+
 export default mongoose.models.LedgerEntry || mongoose.model(
 
   'LedgerEntry',

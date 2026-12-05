@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import useWorkspace from "@/app/hooks/useWorkspace";
 import { getWorkspaceNavigation } from '@/modules/workspaces/index.js';
 import {
+  hasModule,
   isChamaBackedType,
   isPathEnabled,
   moduleForPath,
@@ -26,6 +27,7 @@ import SectionTabs from "@/shared/components/layout/SectionTabs/SectionTabs";
 import { useClearNotificationsOnVisit } from "@/modules/notifications/hooks/useNotifications";
 import { getLeadershipDeskItem } from '@/modules/workspaces/index.js';
 import ImpersonationBanner from "@/shared/components/ImpersonationBanner";
+import { useTranslation } from "@/shared/i18n/LanguageContext";
 
 
 export default function WorkspaceLayout() {
@@ -33,6 +35,7 @@ export default function WorkspaceLayout() {
   const { pathname, search } = useLocation();
   const { workspaces, activeWorkspace, loading, selectWorkspace } = useWorkspace();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { t } = useTranslation();
 
   // Opening a page clears the badge on its nav icon / section tab.
   useClearNotificationsOnVisit();
@@ -101,7 +104,17 @@ export default function WorkspaceLayout() {
     }
   }
 
-  const sections = markLockedItems(
+  // Swahili UI: nav titles are English source strings; t() swaps in the
+  // Kiswahili label when the member picked that language. Unknown titles
+  // pass through unchanged.
+  const localizeSections = (navSections) =>
+    (navSections || []).map((section) => ({
+      ...section,
+      title: t(section.title),
+      items: (section.items || []).map((item) => ({ ...item, title: t(item.title) })),
+    }));
+
+  const sections = localizeSections(markLockedItems(
     getWorkspaceNavigation(
       workspaceId,
       workspace?.type,
@@ -112,8 +125,9 @@ export default function WorkspaceLayout() {
       workspace?.config?.terminology
     ),
     isChamaBackedType(workspace?.type) ? billing : null
-  );
-  const leadershipItem = getLeadershipDeskItem(workspaceId, workspace?.type, workspace?.role);
+  ));
+  const leadershipDesk = getLeadershipDeskItem(workspaceId, workspace?.type, workspace?.role);
+  const leadershipItem = leadershipDesk ? { ...leadershipDesk, title: t(leadershipDesk.title) } : null;
 
   if (workspace?.type === "contribution-group") {
     return (
@@ -161,11 +175,13 @@ export default function WorkspaceLayout() {
 
       <WorkspaceQuickLaunchers workspaceId={workspaceId} workspaceType={workspace?.type} />
 
-      <AiAssistantWidget
-        workspaceId={workspaceId}
-        workspaceType={workspace?.type}
-        workspaceName={workspace?.name}
-      />
+      {hasModule(workspace?.modules, "ai_assistant") && (
+        <AiAssistantWidget
+          workspaceId={workspaceId}
+          workspaceType={workspace?.type}
+          workspaceName={workspace?.name}
+        />
+      )}
 
       {/* Chama-only: general ledger double-entry integrity is the one thing
           that should never silently go wrong. Not mounted for business/

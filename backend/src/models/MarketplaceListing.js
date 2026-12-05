@@ -8,6 +8,16 @@ const marketplaceListingSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    // Denormalized owning chama (copied from the parent Business) so module
+    // gating and suspension sweeps are single-field checks. Backfilled by
+    // src/scripts/backfillMarketplaceOwnership.js.
+    owner_chama_id: { type: mongoose.Schema.Types.ObjectId, ref: "Chama", default: null, index: true },
+    // Set when the owning chama's `businesses` or `marketplace` module is
+    // switched off. The listing is hidden from public queries but never
+    // deleted or unpublished - switching the module back on restores only
+    // listings carrying this flag, so merchant-unpublished listings stay
+    // unpublished. Maintained by listingSuspension.service.js.
+    suspended_by_module: { type: Boolean, default: false, index: true },
     category_slug: {
       type: String,
       required: true,
@@ -226,7 +236,16 @@ const marketplaceListingSchema = new mongoose.Schema(
 
 marketplaceListingSchema.index({ category_slug: 1, moderation_status: 1, visibility: 1 });
 marketplaceListingSchema.index({ business_id: 1, moderation_status: 1 });
+marketplaceListingSchema.index({ suspended_by_module: 1, moderation_status: 1, visibility: 1 });
 marketplaceListingSchema.index({ title: "text", description: "text", tags: "text" });
+
+// Populate owner_chama_id from the parent business on create only; drift is
+// repaired by the backfill script / nightly reconciliation job.
+marketplaceListingSchema.pre("save", async function () {
+  if (!this.isNew || this.owner_chama_id) return;
+  const business = await mongoose.model("Business").findById(this.business_id).select("owner_chama_id owner_type owner_id").lean();
+  this.owner_chama_id = business?.owner_chama_id || (business?.owner_type === "chama" ? business.owner_id : null);
+});
 
 export default mongoose.models.MarketplaceListing ||
   mongoose.model("MarketplaceListing", marketplaceListingSchema);

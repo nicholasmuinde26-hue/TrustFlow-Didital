@@ -189,7 +189,7 @@ const beneficiarySchema = new mongoose.Schema(
     // ---------------------------------------------------
     eligibility_status: {
       type: String,
-      enum: ['eligible', 'ineligible', 'pending_verification', 'suspended', 'deceased'],
+      enum: ['eligible', 'ineligible', 'pending_verification', 'rejected', 'suspended', 'deceased'],
       default: 'eligible',
       index: true
     },

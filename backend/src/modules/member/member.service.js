@@ -16,9 +16,12 @@ import { getMemberSavingsBalance } from '../savingsShareout/index.js';
 import ContributionPlan from '../../models/ContributionPlan.js';
 import BurialChamaProfile from '../../models/BurialChamaProfile.js';
 
+import { assertVerificationLevel, assertNotJunior } from '../verification/verification.service.js';
 import AppError from '../../utils/AppError.js';
 import { assertMemberCapacity } from '../billing/index.js';
 import { formatPhone, isValidKenyanPhone } from '../../utils/phone.js';
+import { parseCsv, rowsToRecords } from '../../utils/csv.js';
+import { recordPayeeObserved } from '../../services/treasurerControls.service.js';
 
 import {
   createAuditLog,
@@ -30,6 +33,7 @@ import {
 } from '../../constants/audit.constants.js';
 
 import {
+  assertSensitiveProfileEditsAllowed,
   buildUserProfileUpdates
 } from '../../utils/Userprofile.js';
 
@@ -531,6 +535,17 @@ export const addMemberToChama = async ({
       }
     });
 
+    // Seed the payee watch silently — the member's phone becomes a known
+    // payout destination. No alert here (joining isn't a risk event); the
+    // cooling-off clock just starts so a payout inside the window is held.
+    await recordPayeeObserved({
+      chamaId,
+      membership: existingMembership,
+      phone: existingMembership.user_id?.phone,
+      source: 'member_reactivated',
+      notify: false,
+    });
+
     return existingMembership;
   }
 
@@ -570,9 +585,187 @@ export const addMemberToChama = async ({
     }
   });
 
+  // Seed the payee watch silently — see the reactivation path above.
+  await recordPayeeObserved({
+    chamaId,
+    membership,
+    phone: membership.user_id?.phone,
+    source: 'member_added',
+    notify: false,
+  });
+
   return membership;
 };
 
+
+// ========================================
+// BULK MEMBER IMPORT (CSV)
+// ========================================
+//
+// Kenyan chamas onboard members in bulk from a paper list or a
+// spreadsheet, not one phone number at a time. This accepts either a
+// CSV string or an array of { name, phone } rows and runs each through
+// the exact same addMemberToChama path as the single-add endpoint, so
+// every per-row rule (registered user required, capacity, duplicate
+// membership, audit log) still applies unchanged.
+//
+// Each row gets its own result - one bad phone number never aborts the
+// rest of the import. Rows for people who have not registered on the
+// platform yet come back as 'not_registered' with a pointer to the
+// join code/invite flow rather than silently failing.
+//
+// Expected CSV columns (header row optional but recommended):
+//   name, phone        - also accepts full_name, phone_number,
+//                        msisdn, mobile, telephone
+// ========================================
+
+const BULK_IMPORT_MAX_ROWS = 500;
+
+const pickColumn = (record, candidates) => {
+  for (const key of candidates) {
+    if (record[key]) return record[key];
+  }
+  return '';
+};
+
+const normalizeImportRows = ({ csv, members }) => {
+  let rawRows = [];
+
+  if (typeof csv === 'string' && csv.trim()) {
+    const { rows, errors } = parseCsv(csv);
+    if (errors.length > 0) {
+      throw new AppError(`CSV could not be parsed: ${errors.join('; ')}`, 400);
+    }
+    if (rows.length === 0) {
+      throw new AppError('CSV is empty', 400);
+    }
+
+    // Header detection: if the first row's cells look like labels
+    // (contain no digits at all in the phone-ish columns), treat it
+    // as a header; otherwise every row is data.
+    const { records } = rowsToRecords(rows);
+    const looksLikeHeader = records.length > 0 &&
+      !/^\+?\d/.test(pickColumn(records[0], ['phone', 'phone_number', 'msisdn', 'mobile', 'telephone']));
+
+    if (looksLikeHeader) {
+      rawRows = records.map((record) => ({
+        name: pickColumn(record, ['name', 'full_name', 'member_name']),
+        phone: pickColumn(record, ['phone', 'phone_number', 'msisdn', 'mobile', 'telephone', 'phone_no']),
+      }));
+    } else {
+      // No header: assume column order name,phone (phone first also
+      // accepted when the first cell looks like a phone number).
+      rawRows = rows.map((cells) => {
+        const first = String(cells[0] || '').trim();
+        const isPhoneFirst = /^\+?[\d\s\-()]{9,}$/.test(first);
+        return isPhoneFirst
+          ? { phone: cells[0], name: cells[1] }
+          : { name: cells[0], phone: cells[1] };
+      });
+    }
+  } else if (Array.isArray(members)) {
+    rawRows = members.map((m) => ({
+      name: typeof m?.name === 'string' ? m.name : '',
+      phone: typeof m?.phone === 'string' ? m.phone : '',
+    }));
+  } else {
+    throw new AppError('Provide either csv content or a members array', 400);
+  }
+
+  const rows = rawRows
+    .map((row, index) => ({ ...row, row: index + (typeof csv === 'string' && csv.trim() ? 2 : 1) }))
+    .filter((row) => row.name || row.phone);
+
+  if (rows.length === 0) {
+    throw new AppError('No member rows found in the import', 400);
+  }
+  if (rows.length > BULK_IMPORT_MAX_ROWS) {
+    throw new AppError(`Too many rows: maximum ${BULK_IMPORT_MAX_ROWS} members per import`, 400);
+  }
+
+  return rows;
+};
+
+export const bulkImportMembers = async ({
+  chamaId,
+  actorUserId,
+  csv,
+  members
+}) => {
+
+  validateObjectId(chamaId, 'Chama ID');
+  validateObjectId(actorUserId, 'actor user ID');
+
+  // Verify once up front - every row still goes through
+  // addMemberToChama's own checks, but a caller who isn't allowed to
+  // add members shouldn't get a half-processed file back.
+  await requireChamaRole({
+    chamaId,
+    actorUserId,
+    requiredRole: ['treasurer', 'chairperson']
+  });
+
+  const rows = normalizeImportRows({ csv, members });
+  const results = [];
+  let added = 0;
+  let failed = 0;
+
+  for (const row of rows) {
+    const phoneRaw = String(row.phone || '').trim();
+    const name = String(row.name || '').trim();
+
+    if (!phoneRaw) {
+      results.push({ row: row.row, name, phone: '', status: 'failed', message: 'Missing phone number' });
+      failed += 1;
+      continue;
+    }
+
+    let phone;
+    try {
+      phone = formatPhone(phoneRaw);
+    } catch {
+      results.push({ row: row.row, name, phone: phoneRaw, status: 'failed', message: 'Invalid Kenyan phone number' });
+      failed += 1;
+      continue;
+    }
+
+    try {
+      const membership = await addMemberToChama({
+        chamaId,
+        actorUserId,
+        phone,
+        name: name || undefined
+      });
+
+      // addMemberToChama returns the membership for both new and
+      // reactivated cases; the audit log distinguishes them. For the
+      // import report 'added' covers both - the membership record is
+      // what matters.
+      results.push({
+        row: row.row,
+        name: name || membership?.user_id?.name || '',
+        phone,
+        status: 'added',
+        membership_id: membership?._id || null
+      });
+      added += 1;
+    } catch (error) {
+      const message = error?.message || 'Could not add member';
+      const status = /No registered user account found/i.test(message)
+        ? 'not_registered'
+        : 'failed';
+      results.push({ row: row.row, name, phone, status, message });
+      failed += 1;
+    }
+  }
+
+  return {
+    total: rows.length,
+    added,
+    failed,
+    results
+  };
+};
 
 export const getMemberById = async ({
   chamaId,
@@ -769,6 +962,40 @@ export const updateMemberRole = async ({
 
   if (managementRestrictionError) {
     throw managementRestrictionError;
+  }
+
+
+  // --------------------------------------
+  // 5b. Management-role verification gate
+  // --------------------------------------
+  //
+  // Groups can require a minimum person-level verification level before
+  // anyone is promoted into a management role (Chama.role_requirements).
+  // The plan's end state is L4 (registry ID); until the vendor is live,
+  // groups set L2/L3. '' = no extra requirement.
+  //
+
+  if (MANAGEMENT_ROLES.includes(role)) {
+
+    // Juniors can't hold official roles — those unlock at 18+.
+    await assertNotJunior(membership.user_id, 'hold an official role');
+
+    const chamaDoc =
+      await Chama.findById(chamaId)
+        .select('role_requirements')
+        .lean();
+
+    const minLevel =
+      chamaDoc?.role_requirements?.min_verification_level || '';
+
+    if (minLevel) {
+      await assertVerificationLevel(
+        { _id: chamaId },
+        membership.user_id,
+        { minLevel }
+      );
+    }
+
   }
 
 
@@ -2006,6 +2233,17 @@ export const updateMemberProfile = async ({
   // 6. Validate & Apply Updates
   // --------------------------------------
 
+  // A member editing THEMSELVES hits the same sensitive-field locks as
+  // the self-service profile endpoint — verified phone/ID can't be
+  // self-rewritten. Treasurer/chairperson edits are the sanctioned
+  // override path and skip the guard.
+  if (isSelf) {
+    assertSensitiveProfileEditsAllowed({
+      targetUser,
+      updates
+    });
+  }
+
   const set =
     await buildUserProfileUpdates({
 
@@ -2023,6 +2261,19 @@ export const updateMemberProfile = async ({
 
 
   await targetUser.save();
+
+
+  // Payee watch: a changed payout phone is the classic "swap the
+  // number, drain the pot" route. Record it so officials are alerted
+  // and outflows to this member go on cooling-off.
+  if (before.phone && targetUser.phone && before.phone !== targetUser.phone) {
+    await recordPayeeObserved({
+      chamaId,
+      membership: targetMembership,
+      phone: targetUser.phone,
+      source: 'profile_phone_change',
+    });
+  }
 
 
   // --------------------------------------

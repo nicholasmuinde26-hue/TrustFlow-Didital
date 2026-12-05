@@ -1,6 +1,7 @@
 import express from "express";
 
 import { protect } from "../../middleware/auth.middleware.js";
+import { requireModule } from "../../middleware/module.middleware.js";
 import {
   getInsights,
   getSuggestions,
@@ -12,6 +13,8 @@ const router = express.Router();
 
 // Routes are mounted in app.js as app.use("/api/v1/workspaces", aiRoutes)
 // so these paths are relative to /api/v1/workspaces
+
+router.use("/:workspaceId/ai", protect, requireModule("ai_assistant"));
 
 // GET  /:workspaceId/ai/insights
 router.get("/:workspaceId/ai/insights", protect, getInsights);

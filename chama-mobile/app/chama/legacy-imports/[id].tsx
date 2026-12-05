@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { appAlert } from '@/src/components/DialogHost';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useQuery } from '@tanstack/react-query';
 import api, { unwrap } from '../../../src/api/client';
 import { useAuth } from '../../../src/auth/AuthContext';
@@ -13,6 +15,7 @@ import ScreenHeader from '../../../src/components/ScreenHeader';
 import { SkeletonListItem } from '../../../src/components/LoadingSkeleton';
 import EmptyState from '../../../src/components/EmptyState';
 import { Card, colors, PrimaryButton, Screen, themedSheet } from '../../../src/components/ui';
+import { StatusPill, type ChipTone } from '../../../src/components/kit';
 import { useI18n } from '../../../src/i18n/LanguageContext';
 import { ThemeTokens } from '../../../src/theme/tokens';
 
@@ -22,12 +25,12 @@ const RELATIONSHIPS = [
   'cousin', 'guardian', 'other',
 ];
 
-const RECORD_STATUS_COLORS: Record<string, string> = {
-  pending_review: colors.orange,
-  verified: colors.green,
-  rejected: colors.red,
-  imported: colors.green,
-  duplicate: colors.red,
+const RECORD_STATUS_TONES: Record<string, ChipTone> = {
+  pending_review: 'amber',
+  verified: 'green',
+  rejected: 'red',
+  imported: 'teal',
+  duplicate: 'red',
 };
 
 const humanize = (value?: string | null) =>
@@ -56,7 +59,7 @@ export default function LegacyImportBatchScreen() {
   const [addOpen, setAddOpen] = useState(false);
   const [recordForm, setRecordForm] = useState({
     member_name: '', phone: '', relationship: 'other', national_id: '',
-    page_number: '', notes: '', raw_text: '',
+    page_number: '', notes: '', raw_text: '', image_url: '',
   });
   const [rejectTarget, setRejectTarget] = useState<LegacyImportRecord | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -90,6 +93,36 @@ export default function LegacyImportBatchScreen() {
     });
   };
 
+  // Photo of the register row/page — stored as a data URI, same pattern as KYC.
+  const pickRecordPhoto = async () => {
+    const choice = await new Promise<'camera' | 'library' | 'cancel'>((resolve) => {
+      Alert.alert(t('kycAddPhoto'), undefined, [
+        { text: t('kycTakePhoto'), onPress: () => resolve('camera') },
+        { text: t('kycChoosePhoto'), onPress: () => resolve('library') },
+        { text: t('cancel'), style: 'cancel', onPress: () => resolve('cancel') },
+      ]);
+    });
+    if (choice === 'cancel') return;
+    try {
+      const perm = choice === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) { appAlert(t('kycErrTitle'), t('kycPhotoPerm')); return; }
+      const result = choice === 'camera'
+        ? await ImagePicker.launchCameraAsync({ quality: 0.8, base64: false })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, base64: false });
+      if (result.canceled || !result.assets?.[0]) return;
+      const resized = await ImageManipulator.manipulateAsync(
+        result.assets[0].uri,
+        [{ resize: { width: 1200 } }],
+        { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+      );
+      if (resized.base64) setRecordForm((f) => ({ ...f, image_url: `data:image/jpeg;base64,${resized.base64}` }));
+    } catch {
+      appAlert(t('kycErrTitle'), t('kycPhotoErr'));
+    }
+  };
+
   const submitRecord = () => {
     if (!recordForm.member_name.trim() || importAction.isPending) return;
     run(
@@ -101,11 +134,12 @@ export default function LegacyImportBatchScreen() {
         page_number: recordForm.page_number.trim() ? Number(recordForm.page_number) : undefined,
         notes: recordForm.notes.trim() || undefined,
         raw_text: recordForm.raw_text.trim() || undefined,
+        image_url: recordForm.image_url || undefined,
       }),
       t('recordAdded')
     );
     setAddOpen(false);
-    setRecordForm({ member_name: '', phone: '', relationship: 'other', national_id: '', page_number: '', notes: '', raw_text: '' });
+    setRecordForm({ member_name: '', phone: '', relationship: 'other', national_id: '', page_number: '', notes: '', raw_text: '', image_url: '' });
   };
 
   const submitImport = () => {
@@ -169,10 +203,13 @@ export default function LegacyImportBatchScreen() {
               <EmptyState icon="document-text-outline" title={t('noRecordsYet')} description={t('noRecordsYetDesc')} />
             ) : (
               records.map((record) => {
-                const statusColor = RECORD_STATUS_COLORS[record.status] || colors.muted;
+                const statusTone = RECORD_STATUS_TONES[record.status] || 'amber';
                 return (
                   <Card key={record._id} style={styles.recordCard}>
                     <View style={styles.recordTop}>
+                      {record.image_url ? (
+                        <Image source={{ uri: record.image_url }} style={styles.recordThumb} resizeMode="cover" />
+                      ) : null}
                       <View style={{ flex: 1 }}>
                         <Text style={styles.recordName}>{record.member_name}</Text>
                         <Text style={styles.recordMeta}>
@@ -187,9 +224,7 @@ export default function LegacyImportBatchScreen() {
                           <Text style={styles.recordReason}>{record.rejection_reason}</Text>
                         ) : null}
                       </View>
-                      <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-                        <Text style={[styles.statusText, { color: statusColor }]}>{humanize(record.status)}</Text>
-                      </View>
+                      <StatusPill label={humanize(record.status)} tone={statusTone} />
                     </View>
 
                     {canManage && !closed && record.status === 'pending_review' && (
@@ -280,6 +315,21 @@ export default function LegacyImportBatchScreen() {
                 </View>
                 <TextInput style={styles.input} placeholder={t('recordNotesPh')} placeholderTextColor={colors.muted} value={recordForm.notes} onChangeText={(v) => setRecordForm((f) => ({ ...f, notes: v }))} maxLength={1000} />
                 <TextInput style={[styles.input, styles.textArea]} placeholder={t('rawTextPh')} placeholderTextColor={colors.muted} value={recordForm.raw_text} onChangeText={(v) => setRecordForm((f) => ({ ...f, raw_text: v }))} multiline maxLength={4000} />
+
+                {recordForm.image_url ? (
+                  <View style={styles.photoWrap}>
+                    <Image source={{ uri: recordForm.image_url }} style={styles.photoThumb} resizeMode="cover" />
+                    <Pressable style={styles.photoRemove} onPress={() => setRecordForm((f) => ({ ...f, image_url: '' }))}>
+                      <Ionicons name="close" size={14} color={colors.white} />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <Pressable style={styles.photoBtn} onPress={() => void pickRecordPhoto()}>
+                    <Ionicons name="camera-outline" size={16} color={colors.green} />
+                    <Text style={styles.photoBtnText}>{t('kycAddPhoto')}</Text>
+                  </Pressable>
+                )}
+
                 <PrimaryButton title={t('addRecord')} disabled={!recordForm.member_name.trim() || importAction.isPending} loading={importAction.isPending} onPress={submitRecord} />
                 <Pressable onPress={() => setAddOpen(false)} style={{ marginTop: 12, alignItems: 'center' }}>
                   <Text style={styles.modalCancel}>{t('cancel')}</Text>
@@ -398,8 +448,6 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   recordName: { fontSize: 14, fontWeight: '800', color: c.ink },
   recordMeta: { fontSize: 11, color: c.muted, marginTop: 2 },
   recordReason: { fontSize: 11, color: c.red, marginTop: 3 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100 },
-  statusText: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
   recordActions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   actionChip: {
     flexDirection: 'row',
@@ -451,4 +499,18 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   memberName: { fontSize: 14, fontWeight: '700', color: c.ink },
   memberMeta: { fontSize: 11, color: c.muted, marginTop: 1, textTransform: 'capitalize' },
+  photoBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderWidth: 1.5, borderColor: c.green, borderRadius: 12,
+    paddingVertical: 11,
+  },
+  photoBtnText: { color: c.green, fontSize: 13, fontWeight: '800' },
+  photoWrap: { alignSelf: 'flex-start' },
+  photoThumb: { width: 96, height: 96, borderRadius: 12, backgroundColor: c.paper },
+  photoRemove: {
+    position: 'absolute', top: -8, right: -8,
+    width: 22, height: 22, borderRadius: 11, backgroundColor: c.red,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  recordThumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: c.paper, marginRight: 10 },
 }));

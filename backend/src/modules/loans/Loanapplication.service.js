@@ -8,10 +8,14 @@ import { loanReference, LOAN_STATUS, LOAN_TYPE } from './Loan.constants.js';
 import { createAuditLog, AUDIT_SCOPE_TYPES } from '../../services/audit.service.js';
 import { AUDIT_ACTIONS } from '../../constants/audit.constants.js';
 import domainEventEmitter from '../../services/domainEvent.emitter.js';
+import { assertNotJunior } from '../verification/verification.service.js';
 
 const REQUIRED_FIELDS_MESSAGE = 'Amount, purpose, repayment period, and repayment frequency are required';
 
 export async function applyForLoan({ chama, membership, userId, applicantPhone, data }) {
+  // Junior (under-18) accounts can't borrow — loans unlock at 18+.
+  await assertNotJunior(userId, 'apply for loans');
+
   const amount = Number(data.amount);
   const repaymentPeriodMonths = Number(data.repayment_period_months);
   const loanType = data.loan_type && Object.values(LOAN_TYPE).includes(data.loan_type) ? data.loan_type : LOAN_TYPE.STANDARD;

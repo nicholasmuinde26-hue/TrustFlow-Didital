@@ -39,6 +39,10 @@ import {
     requirePermission
 } from "../../middleware/permission.middleware.js";
 
+import {
+    requireModule
+} from "../../middleware/module.middleware.js";
+
 import ContributionObligation from "../../models/ContributionObligation.js";
 
 
@@ -97,6 +101,7 @@ router.post(
     "/preview",
     protect,
     requireChamaMember,
+    requireModule("contributions"),
     requirePermission('contributions.record', {
         getResourceOwnerId: getObligationOwnerMembershipId,
         checkSelfAction: false,
@@ -142,6 +147,8 @@ router.post(
     // getChamaId() in chama.middleware.js) - required before
     // requirePermission can run, since this route has no :chamaId param.
     requireChamaMember,
+
+    requireModule("contributions"),
 
     // 'own' scope (plain members) may only ever pay their own obligation;
     // 'all' scope (treasurer) may pay for any member. checkSelfAction is

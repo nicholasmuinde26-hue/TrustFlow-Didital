@@ -218,6 +218,28 @@ const payoutSchema = new mongoose.Schema(
       default: ['chairperson', 'treasurer']
     },
 
+    // ========================================
+    // CONFIGURABLE N-OF-M SIGN-OFF
+    // ========================================
+    //
+    // When the chama's treasurer_controls.outflows policy is in effect,
+    // these fields carry the resolved rule: `required_signature_count`
+    // distinct officials from `signer_roles` must approve. Payouts
+    // created before this existed leave both unset and fall back to the
+    // required_approval_roles + recusal_quorum_required logic.
+    // ========================================
+
+    required_signature_count: {
+      type: Number,
+      default: null,
+      min: 1
+    },
+
+    signer_roles: {
+      type: [String],
+      default: null
+    },
+
     approvals: {
       type: [payoutApprovalSchema],
       default: []
@@ -356,6 +378,22 @@ const payoutSchema = new mongoose.Schema(
 
     cancelled_at: {
       type: Date,
+      default: null
+    },
+
+    // ========================================
+    // INITIATOR (maker-checker)
+    // ========================================
+    //
+    // The user who created this payout obligation. Under the
+    // configurable N-of-M signatory policy this person can never
+    // be one of the approving signatories — the treasurer who
+    // initiates cannot also release the money.
+    // ========================================
+
+    initiated_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
       default: null
     }
   },

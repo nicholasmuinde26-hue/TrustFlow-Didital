@@ -608,6 +608,69 @@ class FinanceService {
     const myTotalContributions = toNumber(contributionRows[0]?.total);
     const myPaymentCount = contributionRows[0]?.count || 0;
 
+    // Monthly series — last 6 calendar months split into savings vs other
+    // contributions, for the member insights chart. Same membership scope
+    // as the totals above; zero-filled so the client gets a stable shape.
+    const monthly = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setDate(1);
+      d.setMonth(d.getMonth() - i);
+      monthly.push({
+        month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+        label: d.toLocaleDateString('en-KE', { month: 'short' }),
+        contributions: 0,
+        savings: 0,
+      });
+    }
+    const monthStart = new Date();
+    monthStart.setDate(1);
+    monthStart.setMonth(monthStart.getMonth() - 5);
+    monthStart.setHours(0, 0, 0, 0);
+
+    const memberPlans = await ContributionPlan.find(
+      { owner_type: ownerType, owner_id: ownerId },
+      'name schedule.category',
+      opts
+    ).lean();
+    const planKind = new Map(
+      memberPlans.map((p) => [
+        String(p._id),
+        /saving/i.test(p?.name || '') || p?.schedule?.category === 'savings' ? 'savings' : 'contributions',
+      ])
+    );
+
+    const monthlyRows = await ContributionPayment.aggregate(
+      [
+        {
+          $match: {
+            owner_type: ownerType,
+            owner_id: new mongoose.Types.ObjectId(ownerId),
+            participant_type: 'ChamaMembership',
+            participant_id: new mongoose.Types.ObjectId(membershipId),
+            status: 'completed',
+            plan_id: { $nin: finePlanIds },
+            paid_at: { $gte: monthStart },
+          },
+        },
+        {
+          $group: {
+            _id: { m: { $dateToString: { format: '%Y-%m', date: '$paid_at' } }, p: '$plan_id' },
+            total: { $sum: { $toDecimal: '$amount' } },
+          },
+        },
+      ],
+      opts
+    );
+
+    const monthIndex = new Map(monthly.map((m, i) => [m.month, i]));
+    for (const row of monthlyRows) {
+      const idx = monthIndex.get(row._id?.m);
+      if (idx === undefined) continue;
+      const kind = planKind.get(String(row._id?.p)) === 'savings' ? 'savings' : 'contributions';
+      monthly[idx][kind] += toNumber(row.total);
+    }
+
     const recentPayments = await ContributionPayment.find(
       {
         owner_type: ownerType,
@@ -625,6 +688,7 @@ class FinanceService {
     return {
       my_total_contributions: myTotalContributions,
       my_payment_count: myPaymentCount,
+      my_monthly: monthly,
       my_recent_activity: recentPayments.map((p) => ({
         id: p._id,
         amount: toNumber(p.amount),

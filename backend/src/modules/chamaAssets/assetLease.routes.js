@@ -32,7 +32,17 @@ import {
   decideAssetTransactionDiscrepancyController,
   listAssetTransactionDiscrepanciesController,
 } from "./chamaAsset.controller.js";
-import { createLeaseController, listLeasesController } from "./assetLease.controller.js";
+import {
+  createLeaseController,
+  listLeasesController,
+  getLeaseController,
+  endLeaseController,
+  addLeasePeriodController,
+  getLeaseSeasonTrackerController,
+  recordLeaseCashReceiptController,
+  recordLeaseInKindReceiptController,
+  waiveLeasePeriodController,
+} from "./assetLease.controller.js";
 import { createComplianceObligationController, listComplianceObligationsController } from "./assetCompliance.controller.js";
 import {
   listReportPeriodsController,
@@ -238,5 +248,23 @@ router.patch(
   requireChamaMember, requireModule('property_leases'),
   setAssetOperationalStatusController
 );
+
+// ============================================================
+// LEASE LIFECYCLE — operates on an existing lease, not an asset.
+// Mounted at /api/v1/chamas/:chamaId/leases, so these paths are
+// /:leaseId/... (the mirrored asset routes above use /:assetId/...).
+// Reading a lease/tracker is open to any member like the rest of the
+// asset read surface; anything that changes terms or posts a receipt
+// to the ledger is treasurer/chairperson only.
+// ============================================================
+
+router.get("/:leaseId", protect, requireChamaMember, requireModule('property_leases'), getLeaseController);
+router.get("/:leaseId/tracker", protect, requireChamaMember, requireModule('property_leases'), getLeaseSeasonTrackerController);
+
+router.post("/:leaseId/end", protect, requireChamaMember, requireModule('property_leases'), requireChamaTreasurerOrChairperson, endLeaseController);
+router.post("/:leaseId/periods", protect, requireChamaMember, requireModule('property_leases'), requireChamaTreasurerOrChairperson, addLeasePeriodController);
+router.post("/:leaseId/periods/:periodId/waive", protect, requireChamaMember, requireModule('property_leases'), requireChamaTreasurerOrChairperson, waiveLeasePeriodController);
+router.post("/:leaseId/periods/:periodId/cash-receipt", protect, requireChamaMember, requireModule('property_leases'), requireChamaTreasurerOrChairperson, recordLeaseCashReceiptController);
+router.post("/:leaseId/periods/:periodId/in-kind-receipt", protect, requireChamaMember, requireModule('property_leases'), requireChamaTreasurerOrChairperson, recordLeaseInKindReceiptController);
 
 export default router;

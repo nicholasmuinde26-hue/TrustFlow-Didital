@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import BurialChamaProfile from "../../models/BurialChamaProfile.js";
+import Chama from "../../models/Chama.js";
 import BurialCase from "../../models/BurialCase.js";
 import BurialFundraisingCampaign from "../../models/BurialFundraisingCampaign.js";
 import { BurialEquipment, BurialEquipmentBooking } from "../../models/BurialEquipmentHire.js";
@@ -14,10 +15,35 @@ const positive = (value, name) => {
   return n;
 };
 
-async function requireBurialProfile(chamaId) {
+/**
+ * Burial chamas created before the setup wizard existed — or that skipped it —
+ * have no profile document, which used to 404 every welfare feature. Provision
+ * a draft profile with schema defaults on first touch; the wizard fills in the
+ * real rules when it runs. Mirrors the upsert case creation already does.
+ */
+export async function ensureBurialProfile(chamaId) {
   if (!objectId(chamaId)) throw new AppError("Burial chama not found", 404);
-  const profile = await BurialChamaProfile.findOne({ chama_id: chamaId }).select("_id chama_id").lean();
-  if (!profile) throw new AppError("Burial chama profile not found", 404);
+  const existing = await BurialChamaProfile.findOne({ chama_id: chamaId }).lean();
+  if (existing) return existing;
+  const chama = await Chama.findById(chamaId).select("created_by").lean();
+  if (!chama) throw new AppError("Burial chama not found", 404);
+  try {
+    const created = await BurialChamaProfile.create({
+      chama_id: chamaId,
+      status: "draft",
+      created_by: chama.created_by,
+    });
+    return created.toObject();
+  } catch (error) {
+    if (error?.code === 11000) {
+      return BurialChamaProfile.findOne({ chama_id: chamaId }).lean();
+    }
+    throw error;
+  }
+}
+
+async function requireBurialProfile(chamaId) {
+  const profile = await ensureBurialProfile(chamaId);
   return profile;
 }
 

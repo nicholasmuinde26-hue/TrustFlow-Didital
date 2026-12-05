@@ -1,7 +1,7 @@
 export { default as financeRoutes } from './finance.routes.js';
 export { reconcileMemberWalletDeposit, reconcileMemberWalletWithdrawal, verifyMemberWalletPin } from './memberWallet.service.js';
 export { creditMemberWallet, getMemberWallet, initiateMemberWalletDeposit, initiateMemberWalletWithdrawal, setMemberWalletPin, changeMemberWalletPin, registerMemberWalletPaymentListeners } from './memberWallet.service.js';
-export { assertCashInflowAllowed } from './cashDeposit.service.js';
+export { assertCashInflowAllowed, depositCashToBank } from './cashDeposit.service.js';
 export { default as accountingService } from './accounting/accounting.service.js';
 export { default as financeAccountService } from './financeAccount.service.js';
 export { settlementOverridesWithFunds } from './fund.service.js';
@@ -13,3 +13,4 @@ export { checkGlBalance, findUnbalancedOwners } from './accounting/glBalance.ser
 export { default as financeService } from './finance.service.js';
 export { findRecentAnomalies } from './anomalyDetection.service.js';
 export { startFinanceEngine } from './financeEngine.service.js';
+export { sendB2cPayout, settleB2cAttempt, listStaleSentAttempts } from '../../services/b2cPayout.service.js';

@@ -7,7 +7,8 @@ import { protect } from '../../middleware/auth.middleware.js';
 import {
   requireChamaMember,
   requireChamaTreasurer,
-  requireChamaTreasurerOrChairperson
+  requireChamaTreasurerOrChairperson,
+  requireChamaLeadershipOfficial
 } from '../../middleware/chama.middleware.js';
 
 import { requireModule } from '../../middleware/module.middleware.js';
@@ -88,6 +89,14 @@ router.get(
   BurialChamaController.getMemberBeneficiaries
 );
 
+// Confirm/reject a member-submitted beneficiary (officials only)
+router.put(
+  '/beneficiaries/:beneficiaryId/verification',
+  protect,
+  requireChamaMember, requireChamaLeadershipOfficial, requireModule('burial_welfare'),
+  BurialChamaController.setBeneficiaryVerification
+);
+
 router.get('/membership/:membershipId/next-of-kin', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getNextOfKin);
 router.put('/membership/:membershipId/next-of-kin', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.replaceNextOfKin);
 
@@ -119,6 +128,7 @@ router.post(
 // BURIAL CASE ROUTES
 // ======================================================
 
+router.get('/chama/:chamaId/command-centre', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getCommandCentre);
 router.get('/chama/:chamaId/cases', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.listBurialCases);
 router.get('/cases/:caseId', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getBurialCase);
 router.get('/cases/:caseId/levy-collection', protect, requireChamaMember, requireModule('burial_welfare'), BurialChamaController.getCaseLevyCollection);

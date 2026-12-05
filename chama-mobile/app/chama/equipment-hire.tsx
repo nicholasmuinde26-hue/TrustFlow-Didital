@@ -10,17 +10,18 @@ import ScreenHeader from '../../src/components/ScreenHeader';
 import ListItem from '../../src/components/ListItem';
 import { SkeletonListItem } from '../../src/components/LoadingSkeleton';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { CHIP_TONES, StatusPill, type ChipTone } from '../../src/components/kit';
 import EmptyState from '../../src/components/EmptyState';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { I18nKey } from '../../src/constants/i18n';
 import { ThemeTokens } from '../../src/theme/tokens';
 
-const BOOKING_STATUS_COLOR: Record<string, string> = {
-  confirmed: colors.green,
-  issued: colors.orange,
-  overdue: colors.red,
-  returned: colors.muted,
-  cancelled: colors.muted,
+const BOOKING_STATUS_TONE: Record<string, ChipTone> = {
+  confirmed: 'green',
+  issued: 'amber',
+  overdue: 'red',
+  returned: 'teal',
+  cancelled: 'red',
 };
 
 const EQUIPMENT_INITIAL = { name: '', quantity: '1', daily_rate: '', deposit_amount: '', description: '' };
@@ -240,19 +241,17 @@ export default function EquipmentHireScreen() {
               <EmptyState icon="calendar-outline" title={t('noBookings')} description={t('noBookingsDesc')} style={{ padding: 24 }} />
             ) : (
               bookings.map((b: any) => {
-                const statusColor = BOOKING_STATUS_COLOR[b.status] || colors.orange;
+                const statusTone = BOOKING_STATUS_TONE[b.status] || 'amber';
                 return (
                   <ListItem
                     key={b._id}
                     title={b.equipment_id?.name || t('equipmentFallback')}
                     subtitle={`${b.hirer_name || ''}${b.hirer_phone ? ` · ${b.hirer_phone}` : ''} · ${b.event_date ? new Date(b.event_date).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' }) : ''} · ${formatKes(b.amount)}`}
                     icon="calendar-outline"
-                    iconColor={statusColor}
+                    iconColor={CHIP_TONES[statusTone].fg}
                     rightElement={
                       <View style={styles.bookingRight}>
-                        <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-                          <Text style={[styles.statusText, { color: statusColor }]}>{String(b.status || '').replace(/_/g, ' ')}</Text>
-                        </View>
+                        <StatusPill label={String(b.status || '').replace(/_/g, ' ')} tone={statusTone} />
                         {canManage && !['returned', 'cancelled'].includes(b.status) && (
                           <Pressable onPress={() => markReturned(String(b._id))}>
                             <Text style={styles.returnLink}>{t('markReturned')}</Text>
@@ -381,7 +380,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     marginBottom: 12,
   },
   statCard: { flex: 1, alignItems: 'center', paddingVertical: 12, gap: 2 },
-  statValue: { fontSize: 16, fontWeight: '800', color: c.ink },
+  statValue: { fontSize: 16, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 10, fontWeight: '700', color: c.muted, textTransform: 'uppercase' },
   filterTabs: {
     flexDirection: 'row',
@@ -406,8 +405,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   list: { overflow: 'hidden' },
   qtyText: { fontSize: 12, fontWeight: '800', color: c.muted },
   bookingRight: { alignItems: 'flex-end', gap: 4 },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 100 },
-  statusText: { fontSize: 10, fontWeight: '800', textTransform: 'capitalize' },
+
   returnLink: { fontSize: 11, fontWeight: '800', color: c.green },
   errorCard: {
     flexDirection: 'row',

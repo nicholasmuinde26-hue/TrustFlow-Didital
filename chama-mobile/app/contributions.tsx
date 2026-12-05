@@ -17,6 +17,7 @@ import ScreenHeader from '../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
 import EmptyState from '../src/components/EmptyState';
 import { Card, colors, formatKes, Screen, themedSheet } from '../src/components/ui';
+import { StatusPill } from '../src/components/kit';
 import DisputeChargeSheet from '../src/components/DisputeChargeSheet';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { ThemeTokens } from '../src/theme/tokens';
@@ -50,14 +51,9 @@ function OwedRow({ item, onPress, onDispute }: { item: OwedItem; onPress: () => 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={styles.owedName} numberOfLines={1}>{item.name}</Text>
           {disputed ? (
-            <View style={styles.disputeChip}>
-              <Ionicons name="alert-circle" size={10} color={colors.green} />
-              <Text style={styles.disputeChipText}>{t('oweDisputed')}</Text>
-            </View>
+            <StatusPill label={t('oweDisputed')} tone="teal" />
           ) : overdue ? (
-            <View style={styles.overdueChip}>
-              <Text style={styles.overdueChipText}>{t('oweOverdue')}</Text>
-            </View>
+            <StatusPill label={t('oweOverdue')} tone="amber" />
           ) : null}
         </View>
         <Text style={styles.owedSub} numberOfLines={1}>
@@ -164,7 +160,7 @@ export default function ContributionsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('svcContributions')} subtitle={t('contribSub')} />
+      <ScreenHeader title={t('svcContributions')} subtitle={t('contribSub')} assistant />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -338,15 +334,15 @@ export default function ContributionsScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
-  summaryCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  summaryCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#0A3F22', borderColor: '#0A3F22' },
   summaryLabel: {
-    color: c.muted,
+    color: 'rgba(255,255,255,0.65)',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1,
   },
-  summaryAmount: { color: c.ink, fontSize: 26, fontWeight: '900', marginTop: 4 },
-  summaryMeta: { color: c.muted, fontSize: 12, fontWeight: '700', textAlign: 'right' },
+  summaryAmount: { color: '#fff', fontSize: 26, fontWeight: '900', marginTop: 4, fontVariant: ['tabular-nums'] },
+  summaryMeta: { color: 'rgba(255,255,255,0.65)', fontSize: 12, fontWeight: '700', textAlign: 'right' },
   group: { gap: 6 },
   groupHeader: {
     flexDirection: 'row',
@@ -378,7 +374,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   rowPressed: { backgroundColor: c.paper },
   planName: { color: c.ink, fontSize: 15, fontWeight: '800' },
   planSub: { color: c.muted, fontSize: 12, marginTop: 2 },
-  planDue: { color: c.orange, fontSize: 14, fontWeight: '900' },
+  planDue: { color: c.orange, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
   planClear: { color: c.green, fontSize: 12, fontWeight: '800' },
   owedSection: { gap: 12 },
   owedHeader: {
@@ -407,27 +403,10 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   owedName: { color: c.ink, fontSize: 14, fontWeight: '800', flexShrink: 1 },
   owedSub: { color: c.muted, fontSize: 11 },
-  owedAmount: { color: c.ink, fontSize: 14, fontWeight: '900' },
+  owedAmount: { color: c.ink, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
   owedPaid: { color: c.muted, fontSize: 11, fontWeight: '600' },
   owedDispute: { color: c.green, fontSize: 11, fontStyle: 'italic' },
   owedRule: { color: c.muted, fontSize: 10, fontStyle: 'italic' },
-  overdueChip: {
-    backgroundColor: c.mint,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  overdueChipText: { color: c.orange, fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
-  disputeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: c.mint,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  disputeChipText: { color: c.green, fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
   owedSettled: { color: c.positive, fontSize: 13, fontWeight: '700', textAlign: 'center', paddingVertical: 6 },
   forecastNote: { color: c.muted, fontSize: 10, fontStyle: 'italic', paddingLeft: 2 },
   divider: { height: 1, backgroundColor: c.line, marginLeft: 16 },

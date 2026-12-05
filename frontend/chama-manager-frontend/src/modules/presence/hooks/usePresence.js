@@ -6,13 +6,11 @@ import presenceService from "../services/presence.service";
 const PING_INTERVAL = 30_000; // tell the backend "I'm here" every 30s
 const POLL_INTERVAL = 15_000; // check everyone else every 15s
 
-// GET/POST /workspaces/:id/presence[/ping] aren't mounted on the backend
-// yet, so every call 404s. Flip this to true (or wire it to an env var,
-// e.g. import.meta.env.VITE_PRESENCE_ENABLED === "true") the day those
-// routes exist — until then this keeps the feature fully off so it
-// never fires a single request, rather than discovering the 404 at
-// runtime on every page load.
-const PRESENCE_ENABLED = false;
+// Backend mounts GET/POST /workspaces/:id/presence[/ping] — see
+// backend/src/modules/presence/presence.routes.js. Kept as a flag so a
+// deploy that lands the frontend before the backend still degrades to
+// a silent no-op instead of 404 polling.
+const PRESENCE_ENABLED = import.meta.env.VITE_PRESENCE_ENABLED !== "false";
 
 const isNotFound = (error) => error?.response?.status === 404;
 

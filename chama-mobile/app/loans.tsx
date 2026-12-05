@@ -23,16 +23,17 @@ import ScreenHeader from '../src/components/ScreenHeader';
 import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
 import EmptyState from '../src/components/EmptyState';
 import { Card, colors, Field, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { CHIP_TONES, ChipTone, StatusPill } from '../src/components/kit';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { I18nKey } from '../src/constants/i18n';
 import { ThemeTokens } from '../src/theme/tokens';
 
-const STATUS_META: Record<string, { key: I18nKey; color: string }> = {
-  pending: { key: 'statusPending', color: colors.orange },
-  approved: { key: 'statusApproved', color: colors.green },
-  disbursed: { key: 'statusActive', color: colors.green },
-  repaid: { key: 'statusRepaid', color: colors.muted },
-  rejected: { key: 'statusRejected', color: colors.red },
+const STATUS_META: Record<string, { key: I18nKey; tone: ChipTone }> = {
+  pending: { key: 'statusPending', tone: 'amber' },
+  approved: { key: 'statusApproved', tone: 'green' },
+  disbursed: { key: 'statusActive', tone: 'teal' },
+  repaid: { key: 'statusRepaid', tone: 'green' },
+  rejected: { key: 'statusRejected', tone: 'red' },
 };
 
 const DURATIONS = [3, 6, 12, 24];
@@ -119,7 +120,7 @@ export default function LoansScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('loans')} subtitle={t('loansSub')} />
+      <ScreenHeader title={t('loans')} subtitle={t('loansSub')} assistant />
 
       <ScrollView
         contentContainerStyle={styles.content}
@@ -145,13 +146,13 @@ export default function LoansScreen() {
           <>
             {/* Summary */}
             {activeLoans.length > 0 && (
-              <Card style={styles.summaryCard}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.summaryLabel}>{t('outstandingBalance')}</Text>
-                  <Text style={styles.summaryAmount}>{formatKes(totalOutstanding)}</Text>
+              <View style={styles.summaryHero}>
+                <Text style={styles.summaryLabel}>{t('outstandingBalance').toUpperCase()}</Text>
+                <Text style={styles.summaryAmount}>{formatKes(totalOutstanding)}</Text>
+                <View style={styles.summaryBadge}>
+                  <Text style={styles.summaryMeta}>{t('activeLoansShort', { count: activeLoans.length })}</Text>
                 </View>
-                <Text style={styles.summaryMeta}>{t('activeLoansShort', { count: activeLoans.length })}</Text>
-              </Card>
+              </View>
             )}
 
             {/* Guarantee requests awaiting my response */}
@@ -214,9 +215,7 @@ export default function LoansScreen() {
                             {formatKes(loan.amount)} · {loan.duration_months ? t('monthsLabel', { count: loan.duration_months }) : ''}
                           </Text>
                         </View>
-                        <View style={[styles.statusPill, { backgroundColor: `${meta.color}18` }]}>
-                          <Text style={[styles.statusText, { color: meta.color }]}>{t(meta.key)}</Text>
-                        </View>
+                        <StatusPill label={t(meta.key)} tone={meta.tone} />
                       </View>
                       <View style={styles.progressRow}>
                         <View style={styles.progressTrack}>
@@ -416,7 +415,7 @@ export default function LoansScreen() {
                               {loan.createdAt ? ` · ${new Date(loan.createdAt).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}
                             </Text>
                           </View>
-                          <Text style={[styles.historyStatus, { color: meta.color }]}>{t(meta.key)}</Text>
+                          <Text style={[styles.historyStatus, { color: CHIP_TONES[meta.tone].fg }]}>{t(meta.key)}</Text>
                         </View>
                         {idx < historyLoans.length - 1 && <View style={styles.divider} />}
                       </View>
@@ -452,21 +451,27 @@ export default function LoansScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
-  summaryCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  summaryLabel: { color: c.muted, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  summaryAmount: { color: c.ink, fontSize: 26, fontWeight: '900', marginTop: 4 },
-  summaryMeta: { color: c.muted, fontSize: 12, fontWeight: '700' },
+  summaryHero: {
+    backgroundColor: '#0A3F22', borderRadius: 20, padding: 18,
+    shadowColor: '#0A3F22', shadowOpacity: 0.18, shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 }, elevation: 4,
+  },
+  summaryLabel: { color: '#B7DCC0', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  summaryAmount: { color: '#fff', fontSize: 28, fontWeight: '900', marginTop: 6, fontVariant: ['tabular-nums'] },
+  summaryBadge: {
+    alignSelf: 'flex-start', marginTop: 10, backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  summaryMeta: { color: '#DDF1E1', fontSize: 12, fontWeight: '700' },
   section: { gap: 8 },
   sectionTitle: {
-    color: c.muted, fontSize: 11, fontWeight: '800',
-    letterSpacing: 1, paddingLeft: 4,
+    color: '#4F6455', fontSize: 11, fontWeight: '800',
+    letterSpacing: 1.1, paddingLeft: 4, textTransform: 'uppercase',
   },
-  loanCard: { gap: 10 },
+  loanCard: { gap: 10, borderRadius: 20 },
   loanTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   loanPurpose: { color: c.ink, fontSize: 15, fontWeight: '800' },
-  loanSub: { color: c.muted, fontSize: 12, marginTop: 2 },
-  statusPill: { borderRadius: 100, paddingVertical: 4, paddingHorizontal: 10 },
-  statusText: { fontSize: 11, fontWeight: '800' },
+  loanSub: { color: '#4F6455', fontSize: 12, marginTop: 2 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   progressTrack: {
     flex: 1, height: 6, borderRadius: 100,
@@ -475,18 +480,18 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   progressFill: { height: '100%', borderRadius: 100, backgroundColor: c.green },
   progressText: { color: c.muted, fontSize: 11, fontWeight: '800' },
   loanBottom: { flexDirection: 'row', justifyContent: 'space-between' },
-  loanBalance: { color: c.ink, fontSize: 13, fontWeight: '800' },
+  loanBalance: { color: c.ink, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   loanRate: { color: c.muted, fontSize: 12, fontWeight: '700' },
   applyCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: c.white, borderRadius: 18,
-    borderWidth: 1, borderColor: c.line,
+    backgroundColor: c.white, borderRadius: 20,
+    borderWidth: 1, borderColor: '#DCEBDF',
     borderStyle: 'dashed', padding: 16,
   },
   pressed: { opacity: 0.8 },
   applyIcon: {
     width: 44, height: 44, borderRadius: 14,
-    backgroundColor: c.mint, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#DDF1E1', alignItems: 'center', justifyContent: 'center',
   },
   applyTitle: { color: c.ink, fontSize: 15, fontWeight: '800' },
   applySub: { color: c.muted, fontSize: 12, marginTop: 2 },
@@ -496,35 +501,34 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   durationRow: { flexDirection: 'row', gap: 8 },
   durationChip: {
     flex: 1, alignItems: 'center', paddingVertical: 10,
-    borderRadius: 12, borderWidth: 1, borderColor: c.line,
+    borderRadius: 14, borderWidth: 1, borderColor: '#DCEBDF',
     backgroundColor: c.white,
   },
-  durationChipActive: { borderColor: c.green, backgroundColor: c.mint },
+  durationChipActive: { borderColor: '#0F7A2A', backgroundColor: '#DDF1E1' },
   durationText: { color: c.ink, fontSize: 14, fontWeight: '800' },
-  durationTextActive: { color: c.green },
-  formError: { color: c.red, fontSize: 13, fontWeight: '700' },
+  durationTextActive: { color: '#0F6B26' },
+  formError: { color: '#A3330F', fontSize: 13, fontWeight: '700' },
   formActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cancelBtn: { paddingVertical: 12, paddingHorizontal: 8 },
   cancelText: { color: c.muted, fontSize: 14, fontWeight: '800' },
   listCard: {
-    backgroundColor: c.white, borderRadius: 18,
-    borderWidth: 1, borderColor: c.line, overflow: 'hidden',
+    backgroundColor: c.white, borderRadius: 20,
+    borderWidth: 1, borderColor: '#E8F0EA', overflow: 'hidden',
   },
   historyRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     paddingVertical: 13, paddingHorizontal: 16, minHeight: 56,
   },
   historyTitle: { color: c.ink, fontSize: 14, fontWeight: '800' },
-  historySub: { color: c.muted, fontSize: 12, marginTop: 2 },
+  historySub: { color: '#4F6455', fontSize: 12, marginTop: 2 },
   historyStatus: { fontSize: 12, fontWeight: '800' },
-  divider: { height: 1, backgroundColor: c.line, marginLeft: 16 },
+  divider: { height: 1, backgroundColor: '#E8F0EA', marginLeft: 16 },
   repayBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 12,
-    borderRadius: 100, borderWidth: 1, borderColor: c.green,
-    backgroundColor: c.mint,
+    alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 14,
+    borderRadius: 100, backgroundColor: '#0F7A2A',
   },
-  repayText: { color: c.green, fontSize: 12, fontWeight: '800' },
+  repayText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   historyToggle: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
     paddingVertical: 6,
@@ -534,7 +538,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     paddingVertical: 6, borderTopWidth: 1, borderTopColor: c.line,
   },
-  eligCard: { backgroundColor: c.mint },
-  errorCardInline: { backgroundColor: `${c.red}10` },
-  eligTitle: { color: c.green, fontSize: 13, fontWeight: '800' },
+  eligCard: { backgroundColor: '#DDF1E1' },
+  errorCardInline: { backgroundColor: '#FBE3DC' },
+  eligTitle: { color: '#0F6B26', fontSize: 13, fontWeight: '800' },
 }));

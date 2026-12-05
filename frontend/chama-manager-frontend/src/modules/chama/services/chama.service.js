@@ -36,8 +36,10 @@ const chamaService = {
   // Backend expects monthly_savings (snake_case) on update, unlike the
   // camelCase monthlySavings accepted on create — that inconsistency is
   // in the backend itself (chama.service.js updateChama), not a typo here.
-  async update(chamaId, { name, monthly_savings }) {
-    const { data } = await chamaApi.update(chamaId, { name, monthly_savings });
+  // The payload is forwarded as-is so newer fields (visibility,
+  // registration, ...) reach the API without another signature change.
+  async update(chamaId, payload) {
+    const { data } = await chamaApi.update(chamaId, payload);
     return data.data.chama;
   },
 

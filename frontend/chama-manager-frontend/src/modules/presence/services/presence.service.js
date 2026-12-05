@@ -3,7 +3,9 @@ import presenceApi from "../api/presence.api";
 const presenceService = {
   async list(workspaceId) {
     const { data } = await presenceApi.list(workspaceId);
-    return data.presence || [];
+    // api.get resolves to the axios response; its .data is the envelope
+    // { success, data: { presence } } — unwrap both levels.
+    return data?.data?.presence || data?.presence || [];
   },
 
   async ping(workspaceId) {

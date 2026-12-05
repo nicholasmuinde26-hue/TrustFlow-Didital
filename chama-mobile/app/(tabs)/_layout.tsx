@@ -2,20 +2,11 @@ import { Tabs, usePathname, useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-worklets';
-import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, useAppColors } from '../../src/components/ui';
 import { useWorkspace } from '../../src/workspace/WorkspaceContext';
 import { useAppSettings } from '../../src/settings/appSettings';
 import { useInboxBadge } from '../../src/features/notifications/useInboxBadge';
-
-const iconNames: Record<string, keyof typeof Ionicons.glyphMap> = {
-  index: 'home-outline',
-  money: 'wallet-outline',
-  chama: 'people-outline',
-  chat: 'file-tray-full-outline',
-  me: 'person-outline',
-};
+import { useAppColors } from '../../src/components/ui';
+import FloatingTabBar from '../../src/components/FloatingTabBar';
 
 // Route name -> the tab key the backend reports in
 // capabilities.navigation.visibleTabs.
@@ -32,7 +23,6 @@ const TAB_ROUTES = ['index', 'money', 'chama', 'chat', 'me'] as const;
 const ALL_TABS = ['home', 'money', 'chama', 'inbox', 'me'];
 
 export default function TabsLayout() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const pathname = usePathname();
   const { type, capabilities } = useWorkspace();
@@ -40,9 +30,8 @@ export default function TabsLayout() {
   // Inbox badge = unread notices + unread messages + new announcements,
   // computed app-wide so it's correct even before the Inbox is opened.
   const inboxBadge = useInboxBadge().total;
-  // Subscribe to the color scheme so tabBar options re-evaluate on toggle.
+  // Subscribe to the color scheme so tab options re-evaluate on toggle.
   useAppColors();
-  const bottomInset = Math.max(insets.bottom, 12);
 
   // The backend decides which tabs a workspace gets (business workspaces
   // have no chama hub or inbox). Fall back to the full bar while
@@ -54,11 +43,13 @@ export default function TabsLayout() {
   const visibleRoutes = TAB_ROUTES.filter(isVisible);
 
   // The middle tab is the workspace hub — label it for the workspace
-  // type rather than always saying "Chama".
+  // type rather than always saying "Chama". Burial chamas relabel the
+  // money tab "Welfare", matching the web's "Welfare & Cover" section.
   const hubTitle =
     type === 'contribution-group' ? 'Group'
     : type === 'business' ? 'Business'
     : 'Chama';
+  const moneyTitle = type === 'burial-chama' ? 'Welfare' : 'Money';
 
   // Swipe left/right to move between adjacent visible tabs. The pan only
   // activates on clearly horizontal movement, so vertical scrolling inside
@@ -90,29 +81,13 @@ export default function TabsLayout() {
       <GestureDetector gesture={panGesture}>
         <View style={{ flex: 1 }}>
           <Tabs
-            screenOptions={({ route }) => ({
+            tabBar={(props) => <FloatingTabBar {...props} />}
+            screenOptions={{
               headerShown: false,
-              tabBarActiveTintColor: colors.green,
-              tabBarInactiveTintColor: colors.muted,
-              tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
-              tabBarStyle: {
-                height: 60 + bottomInset,
-                paddingTop: 8,
-                paddingBottom: bottomInset,
-                borderTopColor: colors.line,
-                backgroundColor: colors.white,
-              },
-              tabBarIcon: ({ color, size }) => (
-                <Ionicons
-                  name={iconNames[route.name] || 'ellipse-outline'}
-                  size={size}
-                  color={String(color)}
-                />
-              ),
-            })}
+            }}
           >
             <Tabs.Screen name="index" options={{ title: 'Home', href: isVisible('index') ? undefined : null }} />
-            <Tabs.Screen name="money" options={{ title: 'Money', href: isVisible('money') ? undefined : null }} />
+            <Tabs.Screen name="money" options={{ title: moneyTitle, href: isVisible('money') ? undefined : null }} />
             <Tabs.Screen name="chama" options={{ title: hubTitle, href: isVisible('chama') ? undefined : null }} />
             <Tabs.Screen
               name="chat"
@@ -120,7 +95,6 @@ export default function TabsLayout() {
                 title: 'Inbox',
                 href: isVisible('chat') ? undefined : null,
                 tabBarBadge: inboxBadge > 0 ? inboxBadge : undefined,
-                tabBarBadgeStyle: { backgroundColor: colors.red, color: colors.white, fontSize: 10, fontWeight: '800' },
               }}
             />
             <Tabs.Screen name="me" options={{ title: 'Me', href: isVisible('me') ? undefined : null }} />

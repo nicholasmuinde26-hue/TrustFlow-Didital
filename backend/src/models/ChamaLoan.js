@@ -99,6 +99,10 @@ const disbursementSchema = new mongoose.Schema(
     // M-Pesa's Transaction Status API instead.
     last_status_check_at: { type: Date, default: null },
     status_check_attempts: { type: Number, default: 0 },
+    // Maker-checker: the ApprovalRequest gating this disbursement. Set
+    // while awaiting official sign-off, cleared once money movement
+    // starts (or the request is rejected/cancelled).
+    approval_request_id: { type: mongoose.Schema.Types.ObjectId, ref: 'ApprovalRequest', default: null },
     // Set once a disbursement has been stuck in "processing" past the
     // sweep's max-age window. Deliberately does NOT roll the loan back to
     // `approved` automatically — we can't tell from here whether the money

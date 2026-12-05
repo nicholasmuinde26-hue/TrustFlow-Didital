@@ -16,17 +16,20 @@ import Chama from '../../models/Chama.js';
 import ChamaMembership from '../../models/ChamaMembership.js';
 import BurialChamaRulesEngine from './burialChamaRules.service.js';
 import { ensurePlanLedgerAccount } from '../contributionPlan/index.js';
-import { financeService } from '../finance/index.js';
+import { financeService, sendB2cPayout } from '../finance/index.js';
 import { Decimal } from 'decimal.js';
 import NextOfKin from '../../models/NextOfKin.js';
 import ApprovalRequest from '../../models/ApprovalRequest.js';
 import approvalService from '../approval/index.js';
-import mpesaService from '../../payment/providers/mpesa/mpesa.service.js';
 import FinancialAccount from '../../models/FinancialAccount.js';
 import FinancialTransaction from '../../models/FinancialTransaction.js';
 import { accountingService } from '../finance/index.js';
 import { encryptField, hashField } from '../../utils/fieldEncryption.js';
 import { assertDocumentDataUri, cleanUrl } from '../../utils/imageData.js';
+import BurialFundraisingCampaign from '../../models/BurialFundraisingCampaign.js';
+import BurialOperationsService, { ensureBurialProfile } from './burialOperations.service.js';
+import { CASE_STATUS_TRANSITIONS, OFFICIAL_ONLY_TARGETS, CASE_COMMITTEE_ROLES, CASE_OFFICIAL_ROLES } from './caseWorkflow.js';
+import { isModuleEnabled } from '../../constants/workspaceModules.constants.js';
 
 // ======================================================
 // BURIAL CHAMA SERVICE
@@ -97,6 +100,52 @@ class BurialChamaService {
       entityType: 'BurialCase', entityId: burialCase._id,
     });
     return { levyExpected, obligationCount: memberships.length };
+  }
+
+  /**
+   * Auto-open a case-linked harambee campaign when a case is approved.
+   * Opt-in via profile.fundraising_rules.auto_open_on_case_approval and the
+   * workspace 'fundraising' module; target defaults to calculated benefit
+   * minus the case levy unless fundraising_rules.default_campaign_target
+   * is set. Never throws — fundraising setup must not block approval.
+   */
+  static async createCaseHarambee(burialCase, profile, actorId) {
+    try {
+      const rules = profile?.fundraising_rules || {};
+      if (rules.enabled === false || !rules.auto_open_on_case_approval) return null;
+      const chama = await Chama.findById(burialCase.chama_id).select('workspace_config.modules').lean();
+      if (!chama || !isModuleEnabled(chama, 'fundraising')) return null;
+      const existing = await BurialFundraisingCampaign.findOne({ case_id: burialCase._id, status: { $ne: 'cancelled' } }).select('_id').lean();
+      if (existing) return null;
+
+      let target = Number(rules.default_campaign_target || 0);
+      if (!Number.isFinite(target) || target <= 0) {
+        const benefit = Number(burialCase.benefit?.approved_amount ?? burialCase.benefit?.calculated_amount ?? 0);
+        const levy = Number(burialCase.case_money?.levy_expected || 0);
+        target = Math.max(0, benefit - levy);
+      }
+      if (target <= 0) return null;
+
+      const deceasedName = burialCase.deceased?.full_name
+        || [burialCase.deceased?.first_name, burialCase.deceased?.last_name].filter(Boolean).join(' ')
+        || 'member';
+      const durationDays = Number(rules.default_campaign_duration_days || 30);
+      const campaign = await BurialOperationsService.createCampaign(burialCase.chama_id, actorId, {
+        title: `Harambee for ${deceasedName} (${burialCase.case_number})`,
+        description: `Community harambee towards the burial benefit for case ${burialCase.case_number}.`,
+        target_amount: target,
+        case_id: burialCase._id,
+        deadline: new Date(Date.now() + durationDays * 86400000).toISOString(),
+      });
+      notifyWorkspace('Chama', burialCase.chama_id, 'EMERGENCY_CONTRIBUTION_OPENED', {
+        message: `A harambee campaign for case ${burialCase.case_number} is now open — target KES ${target.toLocaleString('en-KE')}.`,
+        entityType: 'BurialFundraisingCampaign', entityId: campaign?._id,
+      });
+      return campaign;
+    } catch (error) {
+      console.error(`[burial-harambee] auto campaign for case ${burialCase?._id} failed:`, error.message);
+      return null;
+    }
   }
 
   static redactCaseForMember(burialCase, membershipId, role) {
@@ -248,7 +297,12 @@ class BurialChamaService {
   }
 
   static async listChamaBeneficiaries(chamaId) {
-    return Beneficiary.find({ chama_id: chamaId, eligibility_status: 'eligible' }).select('-national_id -national_id_encrypted -national_id_hash').sort({ first_name: 1 }).limit(500).lean();
+    // Officials use this list to confirm member-submitted dependants, so
+    // pending_verification rows are included and each carries its member.
+    return Beneficiary.find({ chama_id: chamaId, eligibility_status: { $in: ['eligible', 'pending_verification'] } })
+      .select('-national_id -national_id_encrypted -national_id_hash')
+      .populate({ path: 'membership_id', select: 'user_id', populate: { path: 'user_id', select: 'first_name last_name phone_number' } })
+      .sort({ createdAt: -1 }).limit(500).lean();
   }
 
   static async listHouseholds(chamaId) {
@@ -280,11 +334,12 @@ class BurialChamaService {
   static async listPenaltyWaivers(chamaId) { return PenaltyWaiver.find({ chama_id: chamaId }).sort({ createdAt: -1 }).limit(500).lean(); }
   static async listMeetingRecords(chamaId) { return MeetingRecord.find({ chama_id: chamaId }).sort({ meeting_date: -1, createdAt: -1 }).limit(500).lean(); }
 
-  static async getMemberCoverage(membershipId) {
+  static async getMemberCoverage(membershipId, { includeDependants = true } = {}) {
     const membership = await ChamaMembership.findById(membershipId);
     if (!membership) throw new Error('Membership not found');
-    const profile = await BurialChamaProfile.findOne({ chama_id: membership.chama_id });
-    if (!profile) throw new Error('Burial chama profile not found');
+    const profile = await ensureBurialProfile(membership.chama_id);
+    const previousStatus = membership.burial_coverage?.status || null;
+    const lastNotifiedStatus = membership.burial_coverage?.status_notified || null;
     const now = new Date();
     const joinedAt = membership.joined_at ? new Date(membership.joined_at) : now;
     const waitingDays = Math.max(0, Number(profile.waiting_period_rules?.waiting_period_days || 0));
@@ -313,6 +368,9 @@ class BurialChamaService {
       if (status === 'out_of_good_standing') lapseReason = `Contribution arrears exceed ${arrearsThreshold.toString()}`;
     }
     const coveredSince = status === 'waiting_period' ? waitingEnds : (membership.burial_coverage?.covered_since || waitingEnds);
+    // Notify the member once per distinct coverage status — the daily sweep
+    // and the app both land here, so transitions are caught either way.
+    const shouldNotify = Boolean(previousStatus) && previousStatus !== status && lastNotifiedStatus !== status;
     membership.burial_coverage = {
       status,
       covered_since: waitingDays === 0 ? joinedAt : waitingEnds,
@@ -320,9 +378,34 @@ class BurialChamaService {
       last_assessed_at: now,
       lapse_reason: lapseReason,
       reinstated_at: membership.burial_coverage?.reinstated_at || null,
+      status_notified: shouldNotify ? status : lastNotifiedStatus,
     };
     await membership.save();
-    const beneficiaries = await Beneficiary.find({ membership_id: membershipId, eligibility_status: { $ne: 'ineligible' }, $or: [{ effective_to: null }, { effective_to: { $gt: now } }] }).select('first_name last_name relationship eligibility_status effective_from').lean();
+    if (shouldNotify) {
+      const arrearsText = Number(arrears.arrears_amount) > 0
+        ? ` Arrears: KES ${Number(arrears.arrears_amount).toLocaleString('en-KE')}.`
+        : '';
+      const messages = {
+        covered: 'Your burial cover is now active.',
+        waiting_period: `Your burial cover starts on ${waitingEnds.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })}.`,
+        at_risk: `Your burial cover is at risk because of contribution arrears.${arrearsText}`,
+        out_of_good_standing: `Your burial cover is out of good standing.${arrearsText}`,
+        lapsed: `Your burial cover has lapsed.${arrearsText} Contact your chama officials to reinstate it.`,
+      };
+      notifyWorkspace('Chama', membership.chama_id, 'BURIAL_COVERAGE_CHANGED', {
+        recipientMembershipIds: [membership._id],
+        membershipId: membership._id,
+        userId: membership.user_id,
+        message: messages[status] || `Your burial cover status changed to ${status}.`,
+        entityType: 'ChamaMembership',
+        entityId: membership._id,
+        fromStatus: previousStatus,
+        toStatus: status
+      });
+    }
+    const beneficiaries = includeDependants
+      ? await Beneficiary.find({ membership_id: membershipId, eligibility_status: { $ne: 'ineligible' }, $or: [{ effective_to: null }, { effective_to: { $gt: now } }] }).select('first_name last_name relationship eligibility_status effective_from').lean()
+      : [];
     return {
       status, covered: status === 'covered', covered_since: coveredSince,
       waiting_period_ends_at: waitingEnds, days_remaining: daysRemaining,
@@ -503,11 +586,32 @@ class BurialChamaService {
     burialCase.status = 'disbursement';
     await burialCase.save();
     let failed = false;
-    for (const recipient of burialCase.payout.recipients) {
+    for (const [recipientIndex, recipient] of burialCase.payout.recipients.entries()) {
       if (recipient.conversation_id || recipient.status === 'paid' || recipient.status === 'processing' || recipient.status === 'settling') continue;
       try {
-        const result = await mpesaService.initiateB2cPayment({ amount: Number(recipient.amount?.toString?.() ?? recipient.amount), phoneNumber: recipient.phone, remarks: 'Burial benefit / rambirambi', occasion: `Burial ${burialCase.case_number}`, commandId: 'BusinessPayment' });
-        recipient.conversation_id = result.conversationId;
+        // Idempotent B2C — the per-recipient key means a retry after a
+        // crash replays the existing attempt instead of double-paying a
+        // bereaved family. Payee watch applies via the phone number.
+        const attempt = await sendB2cPayout({
+          // Phone suffix lets a corrected number retry cleanly while an
+          // identical retry still dedupes on the same key.
+          idempotencyKey: `burial-${burialCase._id}-${recipientIndex}-${String(recipient.phone).replace(/\D/g, '').slice(-9)}`,
+          resourceType: 'BURIAL_BENEFIT',
+          resourceId: burialCase._id,
+          chamaId: burialCase.chama_id,
+          membershipId: burialCase.member?.membership_id || null,
+          amount: Number(recipient.amount?.toString?.() ?? recipient.amount),
+          phoneNumber: recipient.phone,
+          remarks: 'Burial benefit / rambirambi',
+          occasion: `Burial ${burialCase.case_number}`,
+          initiatedBy: userId,
+          // Next-of-kin phones aren't chama memberships, so the
+          // membership-keyed payee watch can't track them — and this
+          // payout already passed the BURIAL_BENEFIT approval quorum.
+          // Idempotency still applies; only the cooling-off watch is off.
+          enforcePayeeWatch: false,
+        });
+        recipient.conversation_id = attempt.conversation_id;
         recipient.status = 'processing';
       } catch (error) {
         recipient.status = 'failed';
@@ -622,10 +726,7 @@ class BurialChamaService {
    */
   static async getProfile(chamaId) {
     try {
-      const profile = await BurialChamaProfile.findOne({ chama_id: chamaId });
-      if (!profile) {
-        throw new Error('Burial chama profile not found');
-      }
+      const profile = await ensureBurialProfile(chamaId);
       return profile;
     } catch (error) {
       throw new Error(`Failed to get burial chama profile: ${error.message}`);
@@ -671,10 +772,7 @@ class BurialChamaService {
         throw new Error('You can only add beneficiaries to your own membership');
       }
 
-      const profile = await BurialChamaProfile.findOne({ chama_id: membership.chama_id });
-      if (!profile) {
-        throw new Error('Burial chama profile not found');
-      }
+      const profile = await ensureBurialProfile(membership.chama_id);
 
       // Validate beneficiary relationship
       const validation = BurialChamaRulesEngine.validateBeneficiaryRelationship(
@@ -695,6 +793,18 @@ class BurialChamaService {
       const encryptedId = beneficiaryData.national_id ? encryptField(String(beneficiaryData.national_id).trim()) : null;
       const beneficiary = new Beneficiary({
         ...beneficiaryData,
+        // full_name is required by the schema but only rebuilt in a
+        // pre('save') hook — which runs AFTER validation — so it must be
+        // supplied here or every create fails validation.
+        full_name: [beneficiaryData.first_name, beneficiaryData.other_names, beneficiaryData.last_name]
+          .filter(Boolean)
+          .join(' ')
+          .trim(),
+        // Members register their own dependants as pending — an official
+        // must confirm before the person is under cover. Officials adding
+        // on a member's behalf are the confirming authority, so theirs go
+        // straight to eligible.
+        eligibility_status: isOfficial ? 'eligible' : 'pending_verification',
         national_id: null,
         national_id_encrypted: encryptedId?.ciphertext || null,
         national_id_hash: beneficiaryData.national_id ? hashField(beneficiaryData.national_id) : null,
@@ -727,9 +837,42 @@ class BurialChamaService {
         throw new Error('You can only update beneficiaries on your own membership');
       }
 
+      // Verified dependants are cover records, not drafts: once an official
+      // has confirmed them, identity fields (names, relationship, DOB, ID)
+      // are locked against self-service edits. The chairperson is the
+      // sanctioned override for corrections — a member cannot rewrite who
+      // is covered after verification.
+      const BENEFICIARY_LOCKED_FIELDS = [
+        'first_name', 'last_name', 'other_names', 'relationship',
+        'custom_relationship', 'date_of_birth', 'education_status',
+        'gender', 'national_id', 'other_identifier', 'identifier_type',
+      ];
+      const beneficiaryVerified =
+        Boolean(beneficiary.approved_at) ||
+        ['eligible', 'deceased'].includes(beneficiary.eligibility_status);
+      if (beneficiaryVerified && requesterRole !== 'chairperson') {
+        // Only an actual value change counts — edit forms that resubmit
+        // unchanged fields must not trip the lock.
+        const norm = (v) => (v == null ? '' : String(v).trim());
+        const dateKey = (v) => {
+          if (v == null || v === '') return '';
+          const d = v instanceof Date ? v : new Date(v);
+          return Number.isNaN(d.getTime()) ? norm(v) : d.toISOString().slice(0, 10);
+        };
+        const identityChanged = BENEFICIARY_LOCKED_FIELDS.some((f) => {
+          if (updateData[f] === undefined) return false;
+          const current = f === 'date_of_birth' ? dateKey(beneficiary[f]) : norm(beneficiary[f]);
+          const next = f === 'date_of_birth' ? dateKey(updateData[f]) : norm(updateData[f]);
+          return current !== next;
+        });
+        if (identityChanged) {
+          throw new Error('This beneficiary is verified — only the chairperson can change identity details. Ask them to unlock it first.');
+        }
+      }
+
       // Store previous record for history
       if (updateData.relationship || updateData.date_of_birth || updateData.education_status) {
-        const profile = await BurialChamaProfile.findOne({ chama_id: membership.chama_id });
+        const profile = await ensureBurialProfile(membership.chama_id);
         const relationship = updateData.relationship || beneficiary.relationship;
         const dob = updateData.date_of_birth || beneficiary.date_of_birth;
         const age = dob ? Math.floor((Date.now() - new Date(dob).getTime()) / 31557600000) : null;
@@ -749,6 +892,13 @@ class BurialChamaService {
       const updatedBeneficiary = await Beneficiary.findByIdAndUpdate(
         beneficiaryId,
         {
+          // findByIdAndUpdate skips pre('save'), so rebuild full_name here
+          // when any name part changes.
+          full_name: [
+            updateData.first_name ?? beneficiary.first_name,
+            updateData.other_names ?? beneficiary.other_names,
+            updateData.last_name ?? beneficiary.last_name,
+          ].filter(Boolean).join(' ').trim(),
           first_name: updateData.first_name,
           last_name: updateData.last_name,
           other_names: updateData.other_names,
@@ -799,7 +949,9 @@ class BurialChamaService {
       }
       const beneficiaries = await Beneficiary.find({
         membership_id: membershipId,
-        eligibility_status: 'eligible',
+        // Members see their pending submissions too — they need to know a
+        // dependant is registered but awaiting official confirmation.
+        eligibility_status: { $in: ['eligible', 'pending_verification'] },
         $or: [
           { effective_to: null },
           { effective_to: { $gt: new Date() } }
@@ -813,14 +965,41 @@ class BurialChamaService {
   }
 
   /**
+   * Confirm or reject a member-submitted beneficiary. Only pending rows can
+   * be actioned; confirmation flips them to 'eligible' (under cover),
+   * rejection marks them 'rejected' so the member can correct and resubmit.
+   */
+  static async setBeneficiaryVerification(beneficiaryId, action, userId, requesterRole, chamaId) {
+    const isOfficial = ['treasurer', 'chairperson', 'secretary', 'committee_member'].includes(requesterRole);
+    if (!isOfficial) {
+      throw new Error('Only chama officials can confirm beneficiaries');
+    }
+    if (!['confirm', 'reject'].includes(action)) {
+      throw new Error('Action must be "confirm" or "reject"');
+    }
+    const beneficiary = await Beneficiary.findOne({ _id: beneficiaryId, chama_id: chamaId });
+    if (!beneficiary) {
+      throw new Error('Beneficiary not found');
+    }
+    if (beneficiary.eligibility_status !== 'pending_verification') {
+      throw new Error('This beneficiary is not awaiting confirmation');
+    }
+    beneficiary.eligibility_status = action === 'confirm' ? 'eligible' : 'rejected';
+    beneficiary.changed_by = userId;
+    if (action === 'confirm') {
+      beneficiary.approved_by = userId;
+      beneficiary.approved_at = new Date();
+    }
+    await beneficiary.save();
+    return beneficiary;
+  }
+
+  /**
    * Create household
    */
   static async createHousehold(chamaId, householdData, userId) {
     try {
-      const profile = await BurialChamaProfile.findOne({ chama_id: chamaId });
-      if (!profile) {
-        throw new Error('Burial chama profile not found');
-      }
+      const profile = await ensureBurialProfile(chamaId);
 
       if (profile.membership_model !== 'household' && profile.membership_model !== 'hybrid') {
         throw new Error('Households can only be created for household or hybrid membership models');
@@ -961,10 +1140,18 @@ class BurialChamaService {
       }
       if (!requesterMembership || String(requesterMembership.chama_id) !== String(profile.chama_id)) throw new Error('The selected burial chama does not match your active workspace');
 
+      // Idempotent replay: offline-queued reports carry a client-generated
+      // key — return the original case instead of creating a duplicate.
+      const clientReportId = String(caseData.client_report_id || '').trim();
+      if (clientReportId) {
+        const existing = await BurialCase.findOne({ chama_id: profile.chama_id, client_report_id: clientReportId }).lean();
+        if (existing) return existing;
+      }
+
       // Generate case number
       const caseNumber = await this.generateCaseNumber(profile.chama_id);
 
-    const allowed = ['burial_chama_profile_id', 'case_type', 'deceased', 'member', 'claimant', 'documents', 'emergency', 'fundraising', 'funeral_details', 'notes'];
+    const allowed = ['burial_chama_profile_id', 'client_report_id', 'case_type', 'deceased', 'member', 'claimant', 'documents', 'emergency', 'fundraising', 'funeral_details', 'notes'];
       const safeData = Object.fromEntries(allowed.filter(key => caseData[key] !== undefined).map(key => [key, caseData[key]]));
       safeData.burial_chama_profile_id = profile._id;
       const deceasedFields = ['beneficiary_id', 'first_name', 'last_name', 'other_names', 'full_name', 'relationship_to_member', 'date_of_birth', 'date_of_death', 'national_id', 'cause_of_death'];
@@ -989,6 +1176,51 @@ class BurialChamaService {
         arrears_impact: eligibility.arrears_impact,
         reasons: eligibility.reasons || []
       };
+      // When the report names a registered dependant, the Beneficiary record
+      // is canonical — fill the deceased identity from it so the case can't
+      // carry a name/DOB that disagrees with the cover record. Eligibility
+      // was already checked against this same beneficiary_id above.
+      if (safeData.deceased?.beneficiary_id) {
+        const dependant = await Beneficiary.findOne({
+          _id: safeData.deceased.beneficiary_id,
+          membership_id: membership._id,
+          chama_id: profile.chama_id,
+        }).lean();
+        if (dependant) {
+          safeData.deceased.first_name = dependant.first_name;
+          safeData.deceased.last_name = dependant.last_name;
+          if (dependant.other_names) safeData.deceased.other_names = dependant.other_names;
+          if (dependant.full_name) safeData.deceased.full_name = dependant.full_name;
+          if (dependant.relationship) safeData.deceased.relationship_to_member = dependant.relationship;
+          if (dependant.date_of_birth) safeData.deceased.date_of_birth = dependant.date_of_birth;
+        }
+      }
+      // Hard dedupe — the same person must not be reported twice, whether
+      // by the member, an official on their behalf, or both. A dependant
+      // already linked to an open case is refused outright; a rejected or
+      // cancelled prior case does not block a fresh report.
+      if (safeData.deceased?.beneficiary_id) {
+        const dependant = await Beneficiary.findById(safeData.deceased.beneficiary_id)
+          .select('eligibility_status deceased_case_id').lean();
+        if (dependant?.eligibility_status === 'deceased' && dependant.deceased_case_id) {
+          const prior = await BurialCase.findById(dependant.deceased_case_id).select('status case_number').lean();
+          if (prior && !['rejected', 'cancelled'].includes(prior.status)) {
+            throw new Error(`This dependant was already reported under case ${prior.case_number || 'open case'}. Review that case instead of opening a new one.`);
+          }
+        }
+      }
+      // A member can only die once — block repeat self-death reports while
+      // any earlier case for this membership is still open.
+      if (safeData.case_type === 'member_death') {
+        const priorSelf = await BurialCase.findOne({
+          chama_id: profile.chama_id,
+          'member.membership_id': membership._id,
+          status: { $nin: ['rejected', 'cancelled', 'closed'] },
+        }).select('case_number status').lean();
+        if (priorSelf) {
+          throw new Error(`A bereavement case (${priorSelf.case_number || priorSelf.status}) is already open for this member.`);
+        }
+      }
       const deceasedId = String(safeData.deceased?.national_id || '').trim();
       const deceasedIdHash = deceasedId ? hashField(deceasedId) : null;
       const deceasedName = String(safeData.deceased?.full_name || `${safeData.deceased?.first_name || ''} ${safeData.deceased?.last_name || ''}`).trim();
@@ -1002,11 +1234,20 @@ class BurialChamaService {
         ]
       };
       const duplicateCase = duplicateQuery.$or.length ? await BurialCase.findOne(duplicateQuery).select('_id deceased.national_id deceased.national_id_hash deceased.full_name').lean() : null;
-      if (duplicateCase) safeData.fraud_flags = [{
-        flag_type: deceasedIdHash && (duplicateCase.deceased?.national_id_hash === deceasedIdHash || duplicateCase.deceased?.national_id === deceasedId) ? 'duplicate_deceased_id' : 'duplicate_deceased_name',
-        related_case_id: duplicateCase._id,
-        note: 'A matching deceased identity was claimed within the last 12 months; manual review required.'
-      }];
+      if (duplicateCase) {
+        // A matching national ID is the same person — refuse the duplicate.
+        // Name-only matches may be different people and stay a fraud flag
+        // for officials to review.
+        const idMatch = deceasedIdHash && (duplicateCase.deceased?.national_id_hash === deceasedIdHash || duplicateCase.deceased?.national_id === deceasedId);
+        if (idMatch) {
+          throw new Error('A case for this deceased (matching ID) is already open. Review the existing case instead of reporting again.');
+        }
+        safeData.fraud_flags = [{
+          flag_type: 'duplicate_deceased_name',
+          related_case_id: duplicateCase._id,
+          note: 'A matching deceased name was claimed within the last 12 months; manual review required.'
+        }];
+      }
       const memberUser = membership.user_id || {};
       if (deceasedId) {
         const encryptedId = encryptField(deceasedId);
@@ -1046,8 +1287,27 @@ class BurialChamaService {
       });
 
       await burialCase.save();
+      // A reported dependant is deceased by definition — take them off the
+      // active cover roll and link the record to this case so the member's
+      // beneficiary list stays accurate and the death is auditable.
+      if (safeData.deceased?.beneficiary_id) {
+        await Beneficiary.updateOne(
+          { _id: safeData.deceased.beneficiary_id, membership_id: membership._id, eligibility_status: { $ne: 'deceased' } },
+          {
+            $set: {
+              eligibility_status: 'deceased',
+              deceased_at: safeData.deceased.date_of_death ? new Date(safeData.deceased.date_of_death) : new Date(),
+              deceased_case_id: burialCase._id,
+            },
+          }
+        );
+      }
+      const deceasedLabel = burialCase.deceased?.full_name
+        || [burialCase.deceased?.first_name, burialCase.deceased?.last_name].filter(Boolean).join(' ')
+        || 'a member';
+      const memberLabel = [burialCase.member?.first_name, burialCase.member?.last_name].filter(Boolean).join(' ') || 'a member';
       notifyWorkspace('Chama', profile.chama_id, 'BURIAL_CASE_OPENED', {
-        message: `A bereavement case (${caseNumber}) has been opened. Leadership will share arrangements and contribution details.`,
+        message: `A bereavement has been reported — ${deceasedLabel} (member: ${memberLabel}), case ${caseNumber}. Leadership will share arrangements and any levy details here.`,
         entityType: 'BurialCase',
         entityId: burialCase._id
       });
@@ -1068,18 +1328,9 @@ class BurialChamaService {
       }
 
       const role = membership?.role;
-      const transitions = {
-        reported: ['documents_pending', 'under_review', 'cancelled'], documents_pending: ['under_review', 'cancelled'], under_review: ['verified', 'documentation_required', 'rejected', 'cancelled'],
-        documentation_required: ['under_review', 'cancelled'], verified: ['eligibility_check', 'rejected'],
-        eligibility_check: ['benefit_calculated', 'rejected'], benefit_calculated: ['committee_review', 'rejected'],
-        committee_review: ['approved', 'rejected', 'appeal'], approved: ['payment_authorized', 'appeal'],
-        payment_authorized: ['disbursement', 'cancelled'], disbursement: ['confirmed'], confirmed: ['closed'],
-        rejected: ['appeal'], appeal: ['under_review', 'rejected', 'approved'], cancelled: []
-      };
-      const officials = ['chairperson', 'treasurer', 'secretary'];
-      const authorizedRoles = ['verified', 'payment_authorized', 'disbursement', 'confirmed', 'closed', 'rejected'].includes(status) ? officials : ['chairperson', 'treasurer', 'secretary', 'committee_member'];
+      const authorizedRoles = OFFICIAL_ONLY_TARGETS.has(status) ? CASE_OFFICIAL_ROLES : CASE_COMMITTEE_ROLES;
       if (!authorizedRoles.includes(role)) throw new Error('Your role cannot make this case transition');
-      if (!(transitions[burialCase.status] || []).includes(status)) throw new Error(`Transition from ${burialCase.status} to ${status} is not allowed`);
+      if (!(CASE_STATUS_TRANSITIONS[burialCase.status] || []).includes(status)) throw new Error(`Transition from ${burialCase.status} to ${status} is not allowed`);
       if (status === 'verified') {
         if (role !== 'treasurer') throw new Error('Treasurer verification is required at this stage');
         if (String(membership._id) === String(burialCase.member.membership_id)) throw new Error('A claimant cannot verify their own family claim');
@@ -1293,6 +1544,7 @@ class BurialChamaService {
       if (burialCase.status === 'approved') {
         const profile = await BurialChamaProfile.findById(burialCase.burial_chama_profile_id);
         await this.createCaseLevyObligations(burialCase, profile);
+        await this.createCaseHarambee(burialCase, profile, userId);
       }
       return burialCase;
     } catch (error) {
@@ -1402,10 +1654,7 @@ class BurialChamaService {
    */
   static async createMeetingRecord(meetingData, userId) {
     try {
-      const profile = await BurialChamaProfile.findOne({ chama_id: meetingData.chama_id });
-      if (!profile) {
-        throw new Error('Burial chama profile not found');
-      }
+      const profile = await ensureBurialProfile(meetingData.chama_id);
 
       // Generate meeting number
       const meetingNumber = await this.generateMeetingNumber(meetingData.chama_id);
@@ -1472,10 +1721,7 @@ class BurialChamaService {
    */
   static async getChamaStatistics(chamaId) {
     try {
-      const profile = await BurialChamaProfile.findOne({ chama_id: chamaId });
-      if (!profile) {
-        throw new Error('Burial chama profile not found');
-      }
+      const profile = await ensureBurialProfile(chamaId);
 
       const totalMembers = await ChamaMembership.countDocuments({
         chama_id: chamaId,
@@ -1517,8 +1763,7 @@ class BurialChamaService {
   }
 
   static async assignMembershipClass(chamaId, membershipId, className, assignedByMembershipId) {
-    const profile = await BurialChamaProfile.findOne({ chama_id: chamaId }).select('membership_classes');
-    if (!profile) throw new Error('Burial chama profile not found');
+    const profile = await ensureBurialProfile(chamaId);
     const targetClass = (profile.membership_classes || []).find(
       (item) => item.is_active !== false && item.name.toLowerCase() === String(className || '').trim().toLowerCase()
     );
@@ -1633,7 +1878,15 @@ class BurialChamaService {
   static async sendArrearsReminders(chamaId, membershipId, role, userId) {
     const OFFICIALS = ['chairperson', 'treasurer', 'secretary'];
     if (!OFFICIALS.includes(role)) throw new Error('Only officials can send arrears reminders');
+    return this.dispatchArrearsReminders(chamaId, userId);
+  }
 
+  /**
+   * Core arrears-reminder dispatch — no role gate. Called by the officials
+   * endpoint (above) and by the daily burialArrearsReminders job (userId null).
+   * Deduped to once per member per calendar month via reminder_log.
+   */
+  static async dispatchArrearsReminders(chamaId, userId = null) {
     const now = new Date();
     const DAY_MS = 86400000;
     const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1740,6 +1993,145 @@ class BurialChamaService {
       profile_version: obj.version || 1,
       snapshotted_at: new Date(),
       config,
+    };
+  }
+
+  /**
+   * Burial Chama Command Centre — one aggregated payload for the officials'
+   * operations dashboard. Officials/auditors only; plain members get a 403.
+   * All reads are lean counts/lists capped for dashboard use.
+   */
+  static async getCommandCentre(chamaId, membershipId, role) {
+    const privileged = ['chairperson', 'treasurer', 'secretary', 'committee_member', 'auditor'].includes(role);
+    if (!privileged) throw new Error('Only officials can view the command centre');
+
+    const CASE_ATTENTION_STATUSES = new Set([
+      'reported', 'documents_pending', 'documentation_required', 'under_review',
+      'eligibility_check', 'treasurer_verification', 'benefit_calculated',
+      'committee_review', 'chairman_secretary_approval', 'appeal',
+    ]);
+    const PAYOUT_PENDING_STATUSES = new Set([
+      'approved_for_payment', 'payment_authorized', 'approved', 'disbursement',
+    ]);
+    const CLOSED_STATUSES = new Set(['disbursed', 'confirmed', 'closed', 'rejected', 'cancelled']);
+
+    const [membershipAgg, beneficiaryCounts, householdCount, cases, arrears, finance, campaigns] = await Promise.all([
+      ChamaMembership.aggregate([
+        { $match: { chama_id: new mongoose.Types.ObjectId(chamaId) } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+      Beneficiary.aggregate([
+        { $match: { chama_id: new mongoose.Types.ObjectId(chamaId) } },
+        { $group: { _id: '$eligibility_status', count: { $sum: 1 } } },
+      ]),
+      Household.countDocuments({ chama_id: chamaId, status: 'active' }),
+      BurialCase.find({ chama_id: chamaId })
+        .select('status case_number reported_at deceased.full_name payout.status benefit.approved_amount')
+        .sort({ reported_at: -1 })
+        .limit(300)
+        .lean(),
+      this.getArrearsAgeing(chamaId, membershipId, role).catch(() => null),
+      financeService.getSummary('Chama', chamaId).catch(() => null),
+      BurialFundraisingCampaign.find({ chama_id: chamaId, status: 'active' })
+        .select('title raised_amount goal_amount')
+        .limit(20)
+        .lean(),
+    ]);
+
+    const byStatus = {};
+    let membersTotal = 0;
+    for (const row of membershipAgg) {
+      byStatus[row._id || 'unknown'] = row.count;
+      membersTotal += row.count;
+    }
+
+    const beneficiaries = { total: 0, pending_verification: 0, eligible: 0 };
+    for (const row of beneficiaryCounts) {
+      beneficiaries.total += row.count;
+      if (row._id === 'pending_verification') beneficiaries.pending_verification = row.count;
+      if (row._id === 'eligible') beneficiaries.eligible = row.count;
+    }
+
+    const caseBuckets = {
+      total: cases.length,
+      open: 0,
+      awaiting_review: 0,
+      committee: 0,
+      payout_pending: 0,
+      settled: 0,
+    };
+    const attention = [];
+    for (const c of cases) {
+      const status = c.status || 'reported';
+      if (CLOSED_STATUSES.has(status)) { caseBuckets.settled += 1; continue; }
+      caseBuckets.open += 1;
+      if (CASE_ATTENTION_STATUSES.has(status)) {
+        caseBuckets.awaiting_review += 1;
+        attention.push({
+          case_id: c._id,
+          case_number: c.case_number,
+          deceased_name: c.deceased?.full_name || null,
+          status,
+          reported_at: c.reported_at,
+          stage: 'review',
+        });
+      } else if (PAYOUT_PENDING_STATUSES.has(status) || ['awaiting_approval', 'processing', 'settlement_pending', 'paid'].includes(c.payout?.status)) {
+        caseBuckets.payout_pending += 1;
+        attention.push({
+          case_id: c._id,
+          case_number: c.case_number,
+          deceased_name: c.deceased?.full_name || null,
+          status,
+          payout_status: c.payout?.status || null,
+          approved_amount: c.benefit?.approved_amount ?? c.payout?.amount ?? null,
+          reported_at: c.reported_at,
+          stage: 'payout',
+        });
+      } else {
+        caseBuckets.committee += 1;
+      }
+    }
+    // Oldest open cases first — they have been waiting longest.
+    attention.sort((a, b) => new Date(a.reported_at || 0) - new Date(b.reported_at || 0));
+
+    const arrearsMembers = (arrears?.members || []).slice(0, 5).map((m) => ({
+      membership_id: m.membership_id,
+      member_name: m.member_name,
+      outstanding: m.outstanding,
+      bucket: m.bucket,
+      oldest_days_overdue: m.oldest_days_overdue,
+    }));
+
+    const fund = finance
+      ? {
+          welfare_balance: finance.welfare_fund_balance ?? null,
+          available_for_cases: finance.fund_available_for_cases ?? null,
+          below_reserve: Boolean(finance.fund_below_reserve),
+        }
+      : null;
+
+    const raised = campaigns.reduce((sum, c) => sum + Number(c.raised_amount || 0), 0);
+    const goal = campaigns.reduce((sum, c) => sum + Number(c.goal_amount || 0), 0);
+
+    return {
+      chama_id: chamaId,
+      generated_at: new Date(),
+      members: { total: membersTotal, by_status: byStatus, active: byStatus.active || 0 },
+      cover: {
+        households: householdCount,
+        beneficiaries: beneficiaries.total,
+        pending_verification: beneficiaries.pending_verification,
+      },
+      cases: { ...caseBuckets, attention: attention.slice(0, 8) },
+      arrears: arrears
+        ? {
+            members_in_arrears: arrears.totals?.members_in_arrears ?? 0,
+            total_outstanding: arrears.totals?.total_outstanding ?? '0',
+            top_members: arrearsMembers,
+          }
+        : null,
+      fund,
+      fundraising: { active_campaigns: campaigns.length, raised: String(raised), goal: String(goal) },
     };
   }
 

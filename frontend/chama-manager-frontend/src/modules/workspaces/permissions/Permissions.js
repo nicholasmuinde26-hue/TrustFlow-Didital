@@ -1,3 +1,5 @@
+import SHARED_ROLES from "../../../../../../shared/roles.json";
+
 // Workspace -> Membership -> Role -> Permissions -> UI
 //
 // Never check a role string directly in a component
@@ -23,24 +25,12 @@
 // model/role vocabulary, same governance routes) — just with an extra
 // BurialChamaProfile layered on top. Anything gated on "is this a
 // Chama-backed workspace" should treat both types the same.
-const CHAMA_BACKED_TYPES = ["chama", "burial-chama"];
+const CHAMA_BACKED_TYPES = SHARED_ROLES.chamaBackedTypes;
 const isChamaBacked = (type) => CHAMA_BACKED_TYPES.includes(type);
 
-export const CHAMA_ROLES = [
-  "member",
-  "treasurer",
-  "secretary",
-  "auditor",
-  "chairperson",
-  "committee_member",
-  "patron",
-];
+export const CHAMA_ROLES = SHARED_ROLES.roles.chama;
 
-export const CONTRIBUTION_GROUP_ROLES = [
-  "member",
-  "co_organizer",
-  "organizer",
-];
+export const CONTRIBUTION_GROUP_ROLES = SHARED_ROLES.roles.contributionGroup;
 
 // Roles exposed by the role picker. Actual authorization is enforced by
 // the backend; for Chamas, only the Chairperson may assign governance roles.
@@ -49,20 +39,20 @@ export function assignableRoles(type) {
     return CHAMA_ROLES;
   }
 
-  return ["member", "co_organizer"];
+  return SHARED_ROLES.roles.groupAssignable;
 }
 
 function isManager(role, type) {
-  if (role === "super_admin" || role === "sub_admin") {
+  if (SHARED_ROLES.systemRoles.includes(role)) {
     return true;
   }
 
   if (isChamaBacked(type)) {
-    return role === "treasurer" || role === "chairperson";
+    return SHARED_ROLES.managers.chama.includes(role);
   }
 
   if (type === "contribution-group") {
-    return role === "organizer" || role === "co_organizer";
+    return SHARED_ROLES.managers.contributionGroup.includes(role);
   }
 
   return false;
@@ -99,7 +89,7 @@ export function canEditMemberProfile(role, type, isSelf) {
 
 export function canManageAnnouncements(role, type) {
   if (isChamaBacked(type)) {
-    return ["chairperson", "treasurer", "secretary"].includes(role);
+    return SHARED_ROLES.announcementManagerRoles.includes(role);
   }
   return isManager(role, type);
 }
@@ -113,14 +103,14 @@ export function canSubmitAnnouncements(role, type) {
 
 export function canPinAnnouncement(role, type) {
   if (isChamaBacked(type)) {
-    return ["chairperson", "treasurer", "secretary"].includes(role);
+    return SHARED_ROLES.announcementManagerRoles.includes(role);
   }
   return isManager(role, type);
 }
 
 export function canDeleteAnnouncement(role, type) {
   if (isChamaBacked(type)) {
-    return ["chairperson", "treasurer", "secretary"].includes(role);
+    return SHARED_ROLES.announcementManagerRoles.includes(role);
   }
   return isManager(role, type);
 }
@@ -131,10 +121,7 @@ export function canDeleteAnnouncement(role, type) {
 // directly; other active Chama members and co-organizers have their
 // submissions held as "pending" until an approver signs off. Business
 // has no entry, so it always publishes immediately.
-const ANNOUNCEMENT_APPROVER_ROLES = {
-  chama: ["chairperson", "secretary"],
-  "contribution-group": ["organizer"],
-};
+const ANNOUNCEMENT_APPROVER_ROLES = SHARED_ROLES.announcementApprovers;
 
 export function canApproveAnnouncement(role, type) {
   const approverRoles = ANNOUNCEMENT_APPROVER_ROLES[type];
@@ -150,13 +137,13 @@ export function announcementNeedsApproval(role, type) {
 
 export function canManageMeetings(role, type) {
   if (isChamaBacked(type)) {
-    return ["chairperson", "treasurer", "secretary"].includes(role);
+    return SHARED_ROLES.announcementManagerRoles.includes(role);
   }
   return isManager(role, type);
 }
 
 // Chama: officials & committee members can call and manage polls
-const CHAMA_POLL_OFFICIAL_ROLES = ["chairperson", "secretary", "treasurer", "committee_member"];
+const CHAMA_POLL_OFFICIAL_ROLES = SHARED_ROLES.pollOfficials;
 
 export function canManagePolls(role, type) {
   if (isChamaBacked(type)) {
@@ -237,7 +224,7 @@ export function canViewAdministration(role, type) {
 // Reports (member-facing statements everyone can read via reports.view -
 // see ReportsPage.jsx's own managementOnly flags, which agree with this
 // split).
-const CHAMA_BOOKS_OFFICIAL_ROLES = ["chairperson", "treasurer", "auditor"];
+const CHAMA_BOOKS_OFFICIAL_ROLES = SHARED_ROLES.booksOfficials;
 
 export function canViewFullBooks(role, type) {
   return isChamaBacked(type) && CHAMA_BOOKS_OFFICIAL_ROLES.includes(role);
@@ -252,7 +239,7 @@ export function canViewFullBooks(role, type) {
 // the conflict-of-interest recusal quorum (when the Chairperson or
 // Treasurer is themself the applicant, other committee members fill
 // the recused seat).
-const LOAN_OFFICIAL_ROLES = ["treasurer", "chairperson", "secretary", "auditor", "committee_member"];
+const LOAN_OFFICIAL_ROLES = SHARED_ROLES.loanOfficials;
 
 export function isLoanOfficial(role, type) {
   return type === "chama" && LOAN_OFFICIAL_ROLES.includes(role);
@@ -266,13 +253,13 @@ export function isLoanOfficial(role, type) {
 // the authorized fallback disburser (the backend still enforces the
 // precise per-loan rule via assertAuthorizedDisburser()).
 export function canDisburseLoan(role, type) {
-  return type === "chama" && ["treasurer", "chairperson"].includes(role);
+  return type === "chama" && SHARED_ROLES.managers.chama.includes(role);
 }
 
 // Chama-only: who can see every member's withdrawal requests (the
 // review queue), not just their own — mirrors the isOfficial check in
 // withdrawal.controller.js#listWithdrawalsController.
-const WITHDRAWAL_VIEW_ALL_ROLES = ["treasurer", "chairperson", "secretary", "auditor"];
+const WITHDRAWAL_VIEW_ALL_ROLES = SHARED_ROLES.withdrawalViewAllRoles;
 
 export function canViewAllWithdrawals(role, type) {
   return type === "chama" && WITHDRAWAL_VIEW_ALL_ROLES.includes(role);
@@ -283,7 +270,7 @@ export function canViewAllWithdrawals(role, type) {
 // approvalService.submitSignoff still enforces the request's own
 // eligible_roles and blocks a member approving their own request.
 export function canDecideWithdrawal(role, type) {
-  return type === "chama" && ["treasurer", "chairperson"].includes(role);
+  return type === "chama" && SHARED_ROLES.managers.chama.includes(role);
 }
 
 // Chama-only: mark an approved withdrawal as paid — Treasurer only,
@@ -296,7 +283,7 @@ export function canSettleWithdrawal(role, type) {
 // requester themselves) — mirrors the isOfficer check inside
 // withdrawal.service.js#cancelWithdrawal.
 export function canCancelAnyWithdrawal(role, type) {
-  return type === "chama" && ["treasurer", "chairperson"].includes(role);
+  return type === "chama" && SHARED_ROLES.managers.chama.includes(role);
 }
 
 // Chama-only: every MGR (Merry-Go-Round) mutation route on the backend —
@@ -312,14 +299,14 @@ export function canCancelAnyWithdrawal(role, type) {
 // on the backend (trustScore.routes.js) — the people who'd actually hand
 // this report to a bank or SACCO federation.
 export function canManageTrustScore(role, type) {
-  return isChamaBacked(type) && (role === "treasurer" || role === "chairperson");
+  return isChamaBacked(type) && SHARED_ROLES.managers.chama.includes(role);
 }
 
 // Chama-only: moving a dispute along (investigate/resolve/dismiss).
 // Mirrors requireSecretaryOrManager on the backend (dispute.routes.js) —
 // Secretary, Treasurer, or Chairperson.
 export function canManageDisputes(role, type) {
-  return isChamaBacked(type) && ["secretary", "treasurer", "chairperson"].includes(role);
+  return isChamaBacked(type) && SHARED_ROLES.disputesManagerRoles.includes(role);
 }
 
 // Chama-only: viewing the raw per-rater breakdown (with comments) behind
@@ -328,7 +315,7 @@ export function canManageDisputes(role, type) {
 // (who could themself be the subject of a rating) doesn't automatically
 // get to see who said what.
 export function canViewRatingDetail(role, type) {
-  return isChamaBacked(type) && ["treasurer", "auditor"].includes(role);
+  return isChamaBacked(type) && SHARED_ROLES.ratingViewerRoles.includes(role);
 }
 
 export function canManageMgr(role, type) {
@@ -364,7 +351,7 @@ export function canPaySavingsShareoutItem(role, type) {
 // (including conflict-of-interest recusal when the recipient themself
 // holds one of the required seats) — this only decides who sees the
 // action at all.
-const PAYOUT_OFFICIAL_ROLES = ["treasurer", "chairperson", "secretary", "auditor", "committee_member"];
+const PAYOUT_OFFICIAL_ROLES = SHARED_ROLES.payoutOfficials;
 
 export function isPayoutOfficial(role, type) {
   return type === "chama" && PAYOUT_OFFICIAL_ROLES.includes(role);
@@ -379,7 +366,7 @@ export function canSettlePayout(role, type) {
 // Chama-only: withdrawing a payout before it's disbursed — mirrors
 // requireChamaTreasurerOrChairperson on the /payouts/:id/cancel route.
 export function canCancelPayout(role, type) {
-  return type === "chama" && ["treasurer", "chairperson"].includes(role);
+  return type === "chama" && SHARED_ROLES.managers.chama.includes(role);
 }
 
 // Burial-chama only: the setup wizard defines governance rules with real

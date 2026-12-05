@@ -24,6 +24,17 @@ async function start() {
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+
+  let fatalStarted = false;
+  const fatal = (reason, error) => {
+    if (fatalStarted) return;
+    fatalStarted = true;
+    console.error(`FATAL ${reason}:`, error);
+    server.close(() => process.exit(1));
+    setTimeout(() => process.exit(1), 5000).unref();
+  };
+  process.on('unhandledRejection', (reason) => fatal('unhandledRejection', reason));
+  process.on('uncaughtException', (error) => fatal('uncaughtException', error));
 }
 
 start().catch((error) => {

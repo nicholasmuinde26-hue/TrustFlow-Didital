@@ -1,4 +1,5 @@
 import * as operations from "./chamaOperations.service.js";
+import * as meetingCash from "./meetingCash.service.js";
 import AppError from "../../utils/AppError.js";
 import * as profiles from "./publicProfiles.service.js";
 
@@ -33,11 +34,21 @@ export const verifyKyc = send(async (req) => {
   return operations.reviewKyc(req.chama._id, req.params.membershipId, req.user._id, req.body.status, req.body.reason);
 });
 export const getPublicProfile = send((req) => operations.getPublicProfile(req.params.chamaId));
+export const listInvites = send(async (req) => { await official(req); return operations.listInvites(req.chama._id); });
 export const makeInvite = send(async (req) => { await official(req); return operations.createInvite(req.chama._id, req.user._id, req.body); });
 export const cancelInvite = send(async (req) => { await official(req); return operations.revokeInvite(req.chama._id, req.params.invitationId); });
 // Loans moved to the dedicated loan module — see modules/loans/loan.routes.js
 // mounted at /api/v1/chamas/:chamaId/loans (spec: full loan lifecycle engine).
+export const listMeetingRecords = send((req) => operations.listMeetingRecords(req.chama._id, req.query));
 export const createMeetingRecord = send(async (req) => { await official(req); return operations.createMeetingRecord(req.chama._id, req.user._id, req.body); });
+// Cash counted at a meeting (witnessed) and its later bank deposit.
+export const listMeetingCashCollections = send(async (req) => { await official(req); return meetingCash.listCollections(req.chama._id, req.query); });
+export const recordMeetingCashCollection = send(async (req) => { await official(req); return meetingCash.recordCollection({ chama: req.chama, membership: req.membership, userId: req.user._id, body: req.body }); });
+export const depositMeetingCashCollection = send(async (req) => {
+  operations.requireRole(req.membership, ["chairperson", "treasurer"]);
+  await operations.assertActiveTreasurer(req.chama._id);
+  return meetingCash.depositToBank({ chama: req.chama, userId: req.user._id, collectionId: req.params.collectionId, body: req.body });
+});
 export const checkInMeeting = send((req) => operations.checkIn(req.chama._id, req.params.meetingId, req.membership));
 export const castVote = send((req) => operations.vote(req.chama._id, req.params.meetingId, req.membership, req.body.voteIndex, req.body.option));
 export const saveMeetingRecord = send(async (req) => { await official(req); return operations.updateMeetingRecord(req.chama._id, req.params.meetingId, req.body); });

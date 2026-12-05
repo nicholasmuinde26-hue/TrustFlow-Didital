@@ -27,6 +27,7 @@ import {
   sanitizeModuleLabels,
 } from '../../constants/workspaceModules.constants.js';
 import { isOrganizationTypeValid, getDefaultTerminology } from '../../constants/organizationTypes.constants.js';
+import { syncListingSuspensionForChama } from '../marketplace/listingSuspension.service.js';
 
 /**
  * ============================================================================
@@ -130,7 +131,7 @@ const OPEN_CHECKS = {
 
 const labelOf = (key) => WORKSPACE_MODULES[key]?.label || key;
 
-const broadcastWorkspaceModulesChanged = async (chamaId, modules, chamaType) => {
+export const broadcastWorkspaceModulesChanged = async (chamaId, modules, chamaType) => {
   try {
     const { getIO } = await import('../realtime/index.js');
     getIO().to(`chama:${String(chamaId)}`).emit('chama:workspace_modules_changed', {
@@ -141,6 +142,20 @@ const broadcastWorkspaceModulesChanged = async (chamaId, modules, chamaType) => 
     });
   } catch {
     // The persisted configuration remains authoritative if realtime is unavailable.
+  }
+};
+
+/**
+ * Marketplace listings follow the `businesses`/`marketplace` modules: off
+ * -> flagged suspended_by_module (hidden, never deleted), back on -> only
+ * flagged listings restore. Runs after the module change commits; the
+ * nightly reconciliation job repairs any drift. Non-fatal by design.
+ */
+const syncMarketplaceSuspension = async (chamaId) => {
+  try {
+    await syncListingSuspensionForChama(chamaId);
+  } catch (error) {
+    console.error(`[moduleChange] listing suspension sync failed for chama ${chamaId}: ${error.message}`);
   }
 };
 
@@ -176,7 +191,7 @@ export async function getBlockedModules(chama, keys = null) {
   return blocked;
 }
 
-const presetFor = (keys) => {
+export const presetFor = (keys) => {
   const set = new Set(keys);
   return (
     PRESET_KEYS.find((key) => {
@@ -424,6 +439,7 @@ export async function handleModuleChangeDecision(request, { approverMembershipId
     await Chama.updateOne({ _id: chama._id }, { $set: update });
     await ApprovalRequest.updateOne({ _id: request._id }, { $set: { 'metadata.applied_at': new Date() } });
     await broadcastWorkspaceModulesChanged(request.chama_id, target, update.chama_type || chama.chama_type);
+    await syncMarketplaceSuspension(request.chama_id);
 
     await createAuditLog({
       actorUserId: adminUserId || configuredBy,
@@ -608,6 +624,7 @@ export async function adminConfigureWorkspaceModules({
 
   await Chama.updateOne({ _id: chamaId }, { $set: { workspace_config: config, chama_type: nextType, organization_family: nextFamily, organization_type: nextOrgType } });
   await broadcastWorkspaceModulesChanged(chamaId, target, nextType);
+  await syncMarketplaceSuspension(chamaId);
   await createAuditLog({
     actorUserId: adminUser?._id,
     scopeType: 'CHAMA',

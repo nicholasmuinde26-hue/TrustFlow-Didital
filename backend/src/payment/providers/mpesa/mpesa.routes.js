@@ -6,6 +6,8 @@ import {
   handleB2cResult,
   handleTransactionStatusResult,
   handleTransactionStatusTimeout,
+  handlePullTransactionsResult,
+  registerPullTransactionsHandler,
   queryMpesaPayment,
   getPaymentIntentStatus,
 } from './mpesa.controller.js';
@@ -15,6 +17,7 @@ import {
 // ============================================================
 
 import { protect } from '../../../middleware/auth.middleware.js';
+import { requireAdmin } from '../../../middleware/admin.middleware.js';
 
 // ============================================================
 // ROUTER
@@ -79,6 +82,24 @@ router.post(
   "/transactionstatus/timeout",
   express.json({ limit: '1mb' }),
   handleTransactionStatusTimeout
+);
+
+// Result callback for the Pull Transactions API — the daily ledger
+// reconciliation job queues a pull; Safaricom delivers the shortcode
+// statement here (see jobs/ledgerIntegrity.job.js).
+router.post(
+  "/pulltransactions/result",
+  express.json({ limit: '5mb' }),
+  handlePullTransactionsResult
+);
+
+// One-time ops step: register this shortcode for Pull Transactions so the
+// daily ledger job's statement pulls have somewhere to deliver. Admin only.
+router.post(
+  "/pulltransactions/register",
+  protect,
+  requireAdmin,
+  registerPullTransactionsHandler
 );
 
 // ============================================================

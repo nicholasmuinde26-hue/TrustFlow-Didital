@@ -16,7 +16,7 @@ const EXPO_ACCESS_TOKEN = process.env.EXPO_ACCESS_TOKEN || null;
  * Send one push message to an Expo push token.
  * Returns { ok, ticket } — ticket.status may be 'ok' or 'error'.
  */
-export async function sendExpoPush({ to, title, body, data = {}, sound = 'default' }) {
+export async function sendExpoPush({ to, title, body, data = {}, sound = 'default', categoryId = null }) {
   const message = {
     to,
     title,
@@ -24,7 +24,8 @@ export async function sendExpoPush({ to, title, body, data = {}, sound = 'defaul
     data,
     sound,
     priority: 'high',
-    channelId: 'default'
+    channelId: 'default',
+    ...(categoryId ? { categoryId } : {})
   };
 
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
@@ -49,7 +50,7 @@ export async function sendExpoPush({ to, title, body, data = {}, sound = 'defaul
  * Send to every registered device for a user.
  * Returns { sent, failed, invalidTokens } — invalid tokens are deleted.
  */
-export async function sendPushToUser(userId, { title, body, data = {} }) {
+export async function sendPushToUser(userId, { title, body, data = {}, categoryId = null }) {
   const tokens = await DeviceToken.find({ user_id: userId }).select('token').lean();
   if (tokens.length === 0) return { sent: 0, failed: 0, invalidTokens: [] };
 
@@ -65,7 +66,8 @@ export async function sendPushToUser(userId, { title, body, data = {} }) {
     data,
     sound: 'default',
     priority: 'high',
-    channelId: 'default'
+    channelId: 'default',
+    ...(categoryId ? { categoryId } : {})
   }));
 
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };

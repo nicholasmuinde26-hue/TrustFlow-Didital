@@ -7,6 +7,7 @@ import { LoadingSkeleton } from '../src/components/LoadingSkeleton';
 import EmptyState from '../src/components/EmptyState';
 import ContinueOnWebCard from '../src/components/ContinueOnWebCard';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../src/components/ui';
+import { CHIP_TONES, SectionHeader, StatusPill, type ChipTone } from '../src/components/kit';
 import { useWorkspace } from '../src/workspace/WorkspaceContext';
 import { canCancelPayout, canSettlePayout } from '../src/permissions/permissions';
 import {
@@ -18,14 +19,14 @@ import { Payout } from '../src/features/payouts/api';
 import { useI18n } from '../src/i18n/LanguageContext';
 import { ThemeTokens } from '../src/theme/tokens';
 
-function statusColor(status: string) {
+function statusTone(status: string): ChipTone {
   switch (status) {
     case 'paid':
-    case 'completed': return colors.positive;
-    case 'approved': return colors.green;
+    case 'completed': return 'teal';
+    case 'approved': return 'green';
     case 'cancelled':
-    case 'rejected': return colors.red;
-    default: return colors.orange;
+    case 'rejected': return 'red';
+    default: return 'amber';
   }
 }
 
@@ -132,9 +133,7 @@ export default function PayoutsScreen() {
           </View>
           <View style={styles.rowRight}>
             <Text style={styles.rowAmount}>{formatKes(p.amount)}</Text>
-            <View style={[styles.chip, { backgroundColor: statusColor(p.status) + '22' }]}>
-              <Text style={[styles.chipText, { color: statusColor(p.status) }]}>{p.status}</Text>
-            </View>
+            <StatusPill label={p.status.replace(/_/g, ' ')} tone={statusTone(p.status)} />
           </View>
         </View>
         {busy ? (
@@ -142,18 +141,18 @@ export default function PayoutsScreen() {
         ) : actionable ? (
           <View style={styles.actions}>
             {['pending', 'awaiting_approval', 'in_progress'].includes(p.status) && (
-              <Pressable style={[styles.actionBtn, { backgroundColor: colors.green + '18' }]} onPress={() => approve(p)}>
-                <Text style={[styles.actionText, { color: colors.green }]}>{t('signOff')}</Text>
+              <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.green.bg }]} onPress={() => approve(p)}>
+                <Text style={[styles.actionText, { color: CHIP_TONES.green.fg }]}>{t('signOff')}</Text>
               </Pressable>
             )}
             {(p.status === 'approved' || required > 0) && canSettle && (
-              <Pressable style={[styles.actionBtn, { backgroundColor: colors.positive + '18' }]} onPress={() => pay(p)}>
-                <Text style={[styles.actionText, { color: colors.positive }]}>{t('markPaid')}</Text>
+              <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.teal.bg }]} onPress={() => pay(p)}>
+                <Text style={[styles.actionText, { color: CHIP_TONES.teal.fg }]}>{t('markPaid')}</Text>
               </Pressable>
             )}
             {canCancel && (
-              <Pressable style={[styles.actionBtn, { backgroundColor: colors.red + '18' }]} onPress={() => cancel(p)}>
-                <Text style={[styles.actionText, { color: colors.red }]}>{t('cancel')}</Text>
+              <Pressable style={[styles.actionBtn, { backgroundColor: CHIP_TONES.red.bg }]} onPress={() => cancel(p)}>
+                <Text style={[styles.actionText, { color: CHIP_TONES.red.fg }]}>{t('cancel')}</Text>
               </Pressable>
             )}
           </View>
@@ -164,22 +163,24 @@ export default function PayoutsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t('poTitle')} subtitle={t('poSubtitle')} />
+      <ScreenHeader title={t('poTitle')} subtitle={t('poSubtitle')} assistant />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={payoutsQuery.isRefetching} onRefresh={refresh} tintColor={colors.green} />}
       >
         {current && (
-          <Card style={styles.heroCard}>
-            <Ionicons name="cash-outline" size={22} color={colors.green} />
+          <View style={styles.heroCard}>
+            <View style={styles.heroIcon}>
+              <Ionicons name="cash" size={20} color="#fff" />
+            </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroLabel}>{t('currentPayout')}</Text>
+              <Text style={styles.heroLabel}>{t('currentPayout').toUpperCase()}</Text>
               <Text style={styles.heroAmount}>{formatKes(current.amount)}</Text>
               <Text style={styles.heroSub}>
                 {t('approvalsCount', { approved: approvalProgress(current).approved, required: approvalProgress(current).required || '?' })} · {current.status}
               </Text>
             </View>
-          </Card>
+          </View>
         )}
 
         {canSettle && (
@@ -205,13 +206,13 @@ export default function PayoutsScreen() {
           <>
             {pending.length > 0 && (
               <>
-                <Text style={styles.sectionTitle}>{t('poNeedsAttention')}</Text>
+                <SectionHeader title={t('poNeedsAttention')} />
                 {pending.map(renderPayout)}
               </>
             )}
             {past.length > 0 && (
               <>
-                <Text style={styles.sectionTitle}>{t('history')}</Text>
+                <SectionHeader title={t('history')} />
                 {past.map(renderPayout)}
               </>
             )}
@@ -237,20 +238,26 @@ export default function PayoutsScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { padding: 16, paddingBottom: 48, gap: 12 },
-  heroCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroLabel: { fontSize: 12, fontWeight: '600', color: c.muted, textTransform: 'uppercase', letterSpacing: 0.5 },
-  heroAmount: { fontSize: 24, fontWeight: '800', color: c.ink, marginTop: 2 },
-  heroSub: { fontSize: 12, color: c.muted, marginTop: 2 },
-  sectionTitle: { fontSize: 13, fontWeight: '800', color: c.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginTop: 8 },
+  heroCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: '#0A3F22', borderRadius: 20,
+    paddingHorizontal: 16, paddingVertical: 16,
+  },
+  heroIcon: {
+    width: 42, height: 42, borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  heroLabel: { fontSize: 11, fontWeight: '600', color: '#B7DCC0', textTransform: 'uppercase', letterSpacing: 1 },
+  heroAmount: { fontSize: 24, fontWeight: '800', color: '#fff', marginTop: 2, fontVariant: ['tabular-nums'] },
+  heroSub: { fontSize: 12, color: '#B7DCC0', marginTop: 2 },
   rowCard: { gap: 8 },
   rowTop: { flexDirection: 'row', alignItems: 'flex-start' },
   rowTitle: { fontSize: 15, fontWeight: '700', color: c.ink },
   rowSub: { fontSize: 12, color: c.muted, marginTop: 2 },
   progressText: { fontSize: 12, fontWeight: '600', color: c.green, marginTop: 4 },
   rowRight: { alignItems: 'flex-end', gap: 4 },
-  rowAmount: { fontSize: 15, fontWeight: '800', color: c.ink },
-  chip: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  chipText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  rowAmount: { fontSize: 15, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   actionBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, minHeight: 40, justifyContent: 'center' },
   actionText: { fontSize: 13, fontWeight: '700' },

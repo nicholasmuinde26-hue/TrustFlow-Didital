@@ -10,6 +10,7 @@ import AuthLayout from "@/layouts/AuthLayout";
 import AuthCard from "@/modules/auth/components/AuthCard";
 import PasswordInput from "@/modules/auth/components/PasswordInput";
 import OtpChannelSelect from "@/modules/auth/components/OtpChannelSelect";
+import OtpInput from "@/modules/auth/components/OtpInput";
 import Input from "@/shared/components/ui/Input/Input";
 import Button from "@/shared/components/ui/Button";
 
@@ -67,6 +68,14 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+
+  // Resend cooldown on the OTP step.
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
 
   // If the person was bounced here from a specific link (a join-link
   // token, a deep link to a particular page), honor that destination
@@ -149,13 +158,31 @@ export default function LoginPage() {
           setOtpCode(res.devOtp);
         }
         setNotice(noticeText);
+        setResendIn(30);
         setStep("otp");
       } else {
         await finishLogin();
       }
     } catch (err) {
+      const serverMessage = err?.response?.data?.message || "";
+      // Provisioned accounts (member added by phone, admin-created, USSD)
+      // have no password — fall back to OTP sign-in instead of dead-ending.
+      if (loginMode !== "otp-only" && /not set up a password/i.test(serverMessage)) {
+        try {
+          const res = await sendOtp({ identifier: identifier.trim(), channel });
+          const usedIdentifier = res.channel === "email" ? (res.email || identifier) : (res.phone || res.identifier || identifier);
+          setActiveIdentifier(usedIdentifier);
+          if (res.channel) setChannel(res.channel);
+          setNotice(res?.message || `Security OTP sent to ${usedIdentifier}`);
+          setResendIn(30);
+          setStep("otp");
+          return;
+        } catch {
+          // fall through to the generic error below
+        }
+      }
       setError(
-        err?.response?.data?.message ||
+        serverMessage ||
           (loginMode === "otp-only" ? "Couldn't send a code to that phone/email." : "Invalid credentials or password.")
       );
     } finally {
@@ -166,8 +193,9 @@ export default function LoginPage() {
   // ------------------------------------------------------------------
   // STEP 2: Verify 6-Digit Security OTP & Finalize Login
   // ------------------------------------------------------------------
-  async function handleOtpSubmit(event) {
-    event.preventDefault();
+  async function submitOtp(code) {
+    const otp = String(code ?? otpCode).trim();
+    if (otp.length !== 6) return;
     setError("");
     setSubmitting(true);
 
@@ -178,7 +206,7 @@ export default function LoginPage() {
     setSuppressGuestRedirect?.(true);
 
     try {
-      const result = await verifyOtp({ identifier: activeIdentifier || identifier, otpCode: otpCode.trim() });
+      const result = await verifyOtp({ identifier: activeIdentifier || identifier, otpCode: otp });
       const authedUser = result?.user;
       const isAdmin = authedUser?.systemRole === "super_admin" || authedUser?.systemRole === "sub_admin";
 
@@ -208,6 +236,11 @@ export default function LoginPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleOtpSubmit(event) {
+    event.preventDefault();
+    return submitOtp(otpCode);
   }
 
   // ------------------------------------------------------------------
@@ -277,6 +310,7 @@ export default function LoginPage() {
 
   // Resend OTP trigger
   async function handleResendOtp() {
+    if (resendIn > 0) return;
     setError("");
     setNotice("");
     setSubmitting(true);
@@ -293,6 +327,7 @@ export default function LoginPage() {
         setOtpCode(res.devOtp);
       }
       setNotice(noticeText);
+      setResendIn(30);
     } catch (err) {
       setError(
         err?.response?.data?.message || "Failed to resend OTP code."
@@ -315,7 +350,7 @@ export default function LoginPage() {
   return (
     <AuthLayout>
       <AuthCard>
-        <h2 className="text-2xl font-bold">
+        <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
           {step === "credentials"
             ? "Welcome Back"
             : step === "otp"
@@ -325,7 +360,7 @@ export default function LoginPage() {
             : "Choose a Workspace"}
         </h2>
 
-        <p className="mt-1 text-slate-500">
+        <p className="mt-1 text-slate-500 dark:text-slate-400">
           {step === "credentials"
             ? "Sign in with your phone number or email address"
             : step === "otp"
@@ -362,7 +397,7 @@ export default function LoginPage() {
 
             {loginMode === "password" && (
               <div className="space-y-2">
-                <label className="text-sm font-medium">Password</label>
+                <label className="text-sm font-semibold text-slate-800 dark:text-slate-100">Password</label>
                 <PasswordInput
                   name="password"
                   value={password}
@@ -389,7 +424,7 @@ export default function LoginPage() {
                 : "Continue to Verification"}
             </Button>
 
-            <p className="text-center text-xs text-slate-500">
+            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
               {loginMode === "password" ? (
                 <>
                   New to the platform, or don&apos;t have a password yet (e.g. you were just added as a
@@ -423,31 +458,32 @@ export default function LoginPage() {
 
         {/* STEP 2 FORM: Mandatory 6-Digit Security OTP Code */}
         {step === "otp" && (
-          <form onSubmit={handleOtpSubmit} className="mt-6 space-y-4">
-            <Input
-              label={`6-Digit Security Code (${channel === "email" ? "Email" : "SMS/WhatsApp"})`}
-              type="text"
-              name="otpCode"
-              value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value)}
-              placeholder="123456"
-              maxLength={6}
-              className="text-center font-mono text-xl tracking-widest"
-              required
-            />
+          <div className="mt-6 space-y-4">
+            <form onSubmit={handleOtpSubmit} className="space-y-4">
+              <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+                Code sent via {channel === "email" ? "email" : "SMS/WhatsApp"}
+              </p>
+              <OtpInput
+                value={otpCode}
+                onChange={setOtpCode}
+                onComplete={submitOtp}
+                disabled={submitting || workspacesLoading}
+                autoFocus
+              />
 
-            <Button type="submit" className="w-full" disabled={submitting || workspacesLoading}>
-              {submitting || workspacesLoading ? "Verifying Code..." : "Verify & Sign In"}
-            </Button>
+              <Button type="submit" className="w-full" disabled={submitting || workspacesLoading || otpCode.length !== 6}>
+                {submitting || workspacesLoading ? "Verifying Code..." : "Verify & Sign In"}
+              </Button>
+            </form>
 
             <div className="flex items-center justify-between pt-2 text-xs">
               <button
                 type="button"
                 onClick={handleResendOtp}
-                disabled={submitting}
+                disabled={submitting || resendIn > 0}
                 className="font-semibold text-emerald-600 hover:underline dark:text-emerald-400 disabled:opacity-50"
               >
-                Resend OTP
+                {resendIn > 0 ? `Resend OTP in ${resendIn}s` : "Resend OTP"}
               </button>
 
               <button
@@ -462,10 +498,10 @@ export default function LoginPage() {
                 Change Login Details
               </button>
             </div>
-          </form>
+          </div>
         )}
 
-        {/* STEP 3: WORKSPACE PICKER — appears only once credentials
+        {/* STEP 3: WORKSPACE PICKER — appears once credentials
             are fully verified, and only when the person wasn't
             already headed somewhere specific. Type dropdown first;
             the workspace dropdown only appears (and is only
@@ -486,7 +522,7 @@ export default function LoginPage() {
                   if (match) setSelectedType(normalizeType(match.type));
                   setError("");
                 }}
-                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 outline-none focus:ring-2 focus:ring-violet-500 dark:bg-slate-900 text-sm font-medium"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
                 required
               >
                 <option value="" disabled>
@@ -546,9 +582,9 @@ export default function LoginPage() {
         )}
 
 
-        <p className="mt-6 text-center text-sm text-slate-500">
+        <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Don&apos;t have an account?{" "}
-          <Link to="/register" className="font-medium text-primary">
+          <Link to="/register" className="font-semibold text-[#0A7A1E] hover:underline dark:text-emerald-400">
             Create one
           </Link>
         </p>

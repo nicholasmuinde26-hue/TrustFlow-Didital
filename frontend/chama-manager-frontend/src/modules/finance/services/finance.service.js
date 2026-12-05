@@ -480,6 +480,25 @@ const financeService = {
     }
   },
 
+  // Unmatched M-Pesa (C2B) payments paid from this chama's members' phones.
+  // Returns [] on any error — the queue is advisory, never blocking.
+  async listUnmatchedPayments(workspaceId, params = {}) {
+    try {
+      const res = await financeApi.unmatchedPayments(workspaceId, params);
+      const data = safeData(res);
+      const items = Array.isArray(data) ? data : data.items || [];
+      return items.map((p) => ({ ...p, amount: safeNumber(p.amount) }));
+    } catch (err) {
+      if (err?.response?.status !== 403) console.error("listUnmatchedPayments failed:", err);
+      return [];
+    }
+  },
+
+  async assignUnmatchedPayment(workspaceId, paymentId, { membershipId, reason }) {
+    const res = await financeApi.assignUnmatchedPayment(workspaceId, paymentId, { membershipId, reason });
+    return safeData(res);
+  },
+
   async getRecentPayments(workspaceId) {
     const res = await financeApi.recentPayments(workspaceId);
     const data = safeData(res);
@@ -653,6 +672,12 @@ const financeService = {
   async addReconciliationLines(workspaceId, sessionId, lines) {
     const res = await financeApi.addReconciliationLines(workspaceId, sessionId, lines);
     return safeData(res);
+  },
+
+  // payload: { bank?, csv } — returns { session, imported, skipped, ... }
+  async importReconciliationStatement(workspaceId, sessionId, payload) {
+    const res = await financeApi.importReconciliationStatement(workspaceId, sessionId, payload);
+    return res?.data || safeData(res);
   },
 
   async autoMatchReconciliation(workspaceId, sessionId) {

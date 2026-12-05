@@ -503,6 +503,23 @@ financialTransactionSchema.set(
 
 
 // ========================================
+// IMMUTABILITY — the ledger is append-only
+// ========================================
+//
+// FinancialTransaction is the header of every double-entry posting.
+// Corrections are reversals, never deletes. Block every Mongoose delete
+// path so ledger history cannot be silently erased.
+// ========================================
+
+const blockLedgerDelete = function () {
+  throw new Error(`${this.constructor.modelName} records are immutable — post a reversing entry instead of deleting`);
+};
+
+financialTransactionSchema.pre('deleteOne', blockLedgerDelete);
+financialTransactionSchema.pre('deleteMany', blockLedgerDelete);
+financialTransactionSchema.pre('findOneAndDelete', blockLedgerDelete);
+
+// ========================================
 // MODEL
 // ========================================
 //

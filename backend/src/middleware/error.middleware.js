@@ -49,31 +49,28 @@ export const errorHandler = (err, req, res, next) => {
   }
 
   // ----------------------------------------
-  // 6. DEVELOPMENT ERROR LOGGING
+  // 6. Structured error logging
+  //    One JSON line per error, grep-friendly. Stacks are only
+  //    attached to 5xx — 4xx are routine client errors and would
+  //    drown the log in noise. Sensitive fields (passwords, tokens,
+  //    OTPs, phone numbers) are never logged here.
   // ----------------------------------------
 
-  console.error("\n");
-  console.error("══════════════════════════════════════");
-  console.error("🔥 BACKEND ERROR");
-  console.error("══════════════════════════════════════");
+  const isServerError = statusCode >= 500;
 
-  console.error("Method:", req.method);
-  console.error("URL:", req.originalUrl);
-  console.error("Status:", statusCode);
-  console.error("Error Name:", err.name);
-  console.error("Error Code:", err.code);
-  console.error("Message:", err.message);
-
-  // Request ID if available
-  if (req.requestId) {
-    console.error("Request ID:", req.requestId);
-  }
-
-  console.error("Stack:");
-  console.error(err.stack);
-
-  console.error("══════════════════════════════════════");
-  console.error("\n");
+  console.error(JSON.stringify({
+    level: isServerError ? "error" : "warn",
+    event: "request_error",
+    method: req.method,
+    url: req.originalUrl,
+    status: statusCode,
+    errorName: err.name,
+    errorCode: err.code,
+    message: err.message,
+    ...(req.requestId && { requestId: req.requestId }),
+    ...(req.user?._id && { userId: String(req.user._id) }),
+    ...(isServerError && { stack: err.stack }),
+  }));
 
   // ----------------------------------------
   // 7. Hide internal errors in production
@@ -103,6 +100,12 @@ export const errorHandler = (err, req, res, next) => {
 
     ...(clientCode && { code: clientCode }),
     ...(err.stepUpAction && { stepUpAction: err.stepUpAction }),
+
+    // Verification step-up payloads — the client renders an unlock sheet
+    // from these without a second request.
+    ...(err.requiredLevel && { requiredLevel: err.requiredLevel }),
+    ...(err.currentLevel && { currentLevel: err.currentLevel }),
+    ...(Array.isArray(err.nextSteps) && { nextSteps: err.nextSteps }),
 
     ...(process.env.NODE_ENV !== "production" && {
       error: err.name,

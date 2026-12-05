@@ -8,12 +8,32 @@ import Button from '@/shared/components/ui/Button/Button';
 import Input from '@/shared/components/ui/Input/Input';
 import Dialog from '@/shared/components/ui/Dialog';
 import api from '@/app/services/api';
+import useWorkspace from '@/app/hooks/useWorkspace';
+import { useMembers } from '@/modules/members/hooks/useMembers';
 
 const INITIAL_FORM = {
-  case_type: 'member_death', deceased_first_name: '', deceased_last_name: '',
+  case_type: 'member_death', beneficiary_id: '', deceased_first_name: '', deceased_last_name: '',
   relationship_to_member: 'self', date_of_death: '', claimant_name: '',
   claimant_phone: '', claimant_relationship: 'spouse'
 };
+
+// Beneficiary.relationship has more values than the case form — collapse
+// them onto the picker values the backend expects.
+const depToRelationship = (rel) => {
+  switch (rel) {
+    case 'self': return 'self';
+    case 'spouse': return 'spouse';
+    case 'child':
+    case 'adopted_child': return 'child';
+    case 'parent':
+    case 'parent_in_law':
+    case 'grandparent': return 'parent';
+    case 'sibling': return 'sibling';
+    default: return 'dependant';
+  }
+};
+
+const depName = (b) => [b?.first_name, b?.other_names, b?.last_name].filter(Boolean).join(' ') || b?.full_name || '';
 
 const STATUS = {
   reported: { label: 'Reported', tone: 'amber', Icon: Clock3 },
@@ -53,15 +73,46 @@ function StatusBadge({ status }) {
 export default function BurialCasesPage() {
   const { workspaceId } = useParams();
   const queryClient = useQueryClient();
+  const { membership } = useWorkspace();
+  // Mirrors the backend rule: only these roles may file a case against
+  // another member's coverage.
+  const canReportForMember = ['chairperson', 'treasurer', 'secretary'].includes((membership?.role || '').toLowerCase());
   const [isAddFormOpen, setIsAddFormOpen] = useState(false);
   const [reportStep, setReportStep] = useState(1);
   const [formData, setFormData] = useState(INITIAL_FORM);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [memberSearch, setMemberSearch] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
   const { data: cases = [], isLoading, isError, refetch } = useQuery({
     queryKey: ['burial-cases', workspaceId],
     queryFn: async () => (await api.get(`/burial-chama/chama/${workspaceId}/cases`)).data.data || []
+  });
+
+  const { data: coverage } = useQuery({
+    queryKey: ['burial-coverage-me', workspaceId],
+    enabled: isAddFormOpen && !canReportForMember,
+    queryFn: async () => (await api.get(`/burial-chama/chama/${workspaceId}/coverage/me`)).data?.data || {}
+  });
+
+  const { data: allMembers = [] } = useMembers(canReportForMember ? 'chama' : '', workspaceId);
+  const { data: memberDeps = [] } = useQuery({
+    queryKey: ['burial-member-beneficiaries', selectedMember?._id || selectedMember?.id],
+    enabled: isAddFormOpen && canReportForMember && Boolean(selectedMember),
+    queryFn: async () => (await api.get(`/burial-chama/membership/${selectedMember._id || selectedMember.id}/beneficiaries`)).data?.data || []
+  });
+
+  // The members directory nests identity under the populated user_id —
+  // top-level name/phone are not present on membership docs.
+  const memberName = (m) => m?.user_id?.name || m?.name || '';
+  const memberPhone = (m) => m?.user_id?.phone || m?.phone || '';
+  const dependants = (canReportForMember ? memberDeps : (coverage?.dependants || []))
+    .filter((dep) => dep.eligibility_status !== 'deceased');
+  const members = allMembers.filter((m) => {
+    const q = memberSearch.trim().toLowerCase();
+    return (!m.status || m.status === 'active') &&
+      (!q || memberName(m).toLowerCase().includes(q) || memberPhone(m).includes(q));
   });
 
   const createCaseMutation = useMutation({
@@ -75,6 +126,8 @@ export default function BurialCasesPage() {
       setIsAddFormOpen(false);
       setReportStep(1);
       setFormData(INITIAL_FORM);
+      setSelectedMember(null);
+      setMemberSearch('');
       queryClient.invalidateQueries({ queryKey: ['burial-cases', workspaceId] });
     },
     onError: (error) => toast.error(error.response?.data?.message || 'Could not report the case. Please try again.')
@@ -95,9 +148,13 @@ export default function BurialCasesPage() {
     createCaseMutation.mutate({
       case_type: formData.case_type,
       deceased: {
+        ...(formData.beneficiary_id ? { beneficiary_id: formData.beneficiary_id } : {}),
         first_name: formData.deceased_first_name.trim(), last_name: formData.deceased_last_name.trim(),
         relationship_to_member: formData.relationship_to_member, date_of_death: formData.date_of_death
       },
+      ...(canReportForMember && selectedMember
+        ? { member: { membership_id: String(selectedMember._id || selectedMember.id) } }
+        : {}),
       claimant: { name: formData.claimant_name.trim(), phone: formData.claimant_phone.trim(), relationship: formData.claimant_relationship }
     });
   };
@@ -107,11 +164,31 @@ export default function BurialCasesPage() {
       : relationship === 'spouse' ? 'spouse_death'
         : relationship === 'child' ? 'child_death'
           : relationship === 'parent' ? 'parent_death' : 'dependant_death';
-    setFormData((current) => ({ ...current, relationship_to_member: relationship, case_type: caseType }));
+    setFormData((current) => ({ ...current, relationship_to_member: relationship, case_type: caseType, beneficiary_id: '' }));
   };
 
+  const selectDependant = (dep) => {
+    const relationship = depToRelationship(dep.relationship);
+    selectRelationship(relationship);
+    setFormData((current) => ({
+      ...current,
+      beneficiary_id: String(dep._id || dep.id),
+      deceased_first_name: dep.first_name || '',
+      deceased_last_name: dep.last_name || '',
+    }));
+  };
+
+  const clearDependant = () => setFormData((current) => ({ ...current, beneficiary_id: '' }));
+
+  const selectMember = (member) => {
+    setSelectedMember(member);
+    setFormData((current) => ({ ...current, beneficiary_id: '', deceased_first_name: '', deceased_last_name: '' }));
+  };
+
+  const clearMember = () => { setSelectedMember(null); setMemberSearch(''); };
+
   const canContinue = reportStep === 1
-    ? Boolean(formData.relationship_to_member)
+    ? Boolean(formData.relationship_to_member) && (!canReportForMember || Boolean(selectedMember))
     : reportStep === 2
       ? Boolean(formData.deceased_first_name.trim() && formData.deceased_last_name.trim() && formData.date_of_death)
       : Boolean(formData.claimant_name.trim() && formData.claimant_phone.trim());
@@ -137,7 +214,7 @@ export default function BurialCasesPage() {
         <Card className="flex items-center gap-4 p-5"><div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 size={21} /></div><div><p className="text-sm text-slate-500">Approved / resolved</p><p className="text-2xl font-bold text-slate-900">{approvedCount}</p></div></Card>
       </section>
 
-      <Dialog open={isAddFormOpen} onClose={() => { setIsAddFormOpen(false); setReportStep(1); }} title="Report a bereavement" description="A few details to get support started. You can add supporting documents later. Reporting opens a leadership review; cover eligibility is checked separately before benefits are approved." icon={FileHeart} size="lg">
+      <Dialog open={isAddFormOpen} onClose={() => { setIsAddFormOpen(false); setReportStep(1); setSelectedMember(null); setMemberSearch(''); }} title="Report a bereavement" description="A few details to get support started. You can add supporting documents later. Reporting opens a leadership review; cover eligibility is checked separately before benefits are approved." icon={FileHeart} size="lg">
         <div className="mb-6 flex items-center gap-3" aria-label={`Step ${reportStep} of 3`}>
             {[['1', 'Who'], ['2', 'Details'], ['3', 'Contact']].map(([step, label], index) => <div key={step} className="flex flex-1 items-center gap-3">
               <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold ${reportStep >= Number(step) ? 'bg-blue-600 text-white' : 'bg-white text-slate-400 ring-1 ring-slate-200'}`}>{reportStep > Number(step) ? <CheckCircle2 size={15} /> : step}</div>
@@ -148,8 +225,23 @@ export default function BurialCasesPage() {
         <form onSubmit={handleSubmit}>
           <div className="min-h-[310px] py-2 sm:py-3">
             {reportStep === 1 && <section className="animate-in fade-in space-y-5">
-              <div><p className="text-xs font-bold uppercase tracking-wider text-blue-700">Step 1 of 3</p><h3 className="mt-2 text-xl font-semibold text-slate-950">Who has passed away?</h3><p className="mt-1 text-sm text-slate-500">Choose their relationship to the member.</p></div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div><p className="text-xs font-bold uppercase tracking-wider text-blue-700">Step 1 of 3</p><h3 className="mt-2 text-xl font-semibold text-slate-950">{canReportForMember && !selectedMember ? 'Which member is this for?' : 'Who has passed away?'}</h3><p className="mt-1 text-sm text-slate-500">{canReportForMember && !selectedMember ? 'Pick the member, then choose from their registered dependants.' : dependants.length > 0 ? 'Choose a registered dependant, or report someone not on the list.' : 'Choose their relationship to the member.'}</p></div>
+              {canReportForMember && !selectedMember && <div className="space-y-3">
+                <Input placeholder="Search members by name or phone" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} />
+                <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">
+                  {members.map((m) => <button key={String(m._id || m.id)} type="button" onClick={() => selectMember(m)} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-blue-300">
+                    <UserRound size={18} className="text-slate-400" />
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{memberName(m) || memberPhone(m) || 'Member'}</span>{memberPhone(m) && memberName(m) ? <span className="block text-xs text-slate-500">{memberPhone(m)}</span> : null}</span>
+                    <ChevronDown className="rotate-[-90deg] text-slate-400" size={16} />
+                  </button>)}
+                  {members.length === 0 && <p className="py-4 text-center text-sm text-slate-500">No members match your search.</p>}
+                </div>
+              </div>}
+              {canReportForMember && selectedMember && <div className="mb-3 flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-800">
+                <span>Reporting for <strong>{memberName(selectedMember) || memberPhone(selectedMember) || 'member'}</strong></span>
+                <button type="button" onClick={clearMember} className="font-semibold text-blue-700 hover:underline">Change</button>
+              </div>}
+              {!(canReportForMember && !selectedMember) && !formData.beneficiary_id && <div className="grid gap-3 sm:grid-cols-2">
                 {[
                   ['self', 'The member', 'Report the loss of a chama member', UserRound],
                   ['spouse', 'Spouse', 'A member’s spouse', Heart],
@@ -159,15 +251,36 @@ export default function BurialCasesPage() {
                 ].map(([value, title, subtitle, Icon]) => <button key={value} type="button" onClick={() => selectRelationship(value)} className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md ${formData.relationship_to_member === value ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100' : 'border-slate-200 bg-white'}`}>
                   <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${formData.relationship_to_member === value ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}><Icon size={19} /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900">{title}</span><span className="mt-0.5 block text-xs text-slate-500">{subtitle}</span></span><span className={`h-4 w-4 rounded-full border ${formData.relationship_to_member === value ? 'border-[5px] border-blue-600' : 'border-slate-300'}`} />
                 </button>)}
-              </div>
+              </div>}
+              {!(canReportForMember && !selectedMember) && formData.relationship_to_member && <div className="mt-4 grid gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Registered dependants</p>
+                {dependants.filter((dep) => depToRelationship(dep.relationship) === formData.relationship_to_member).map((dep) => {
+                  const selected = formData.beneficiary_id === String(dep._id || dep.id);
+                  const pending = dep.eligibility_status === 'pending_verification';
+                  return <button key={String(dep._id || dep.id)} type="button" onClick={() => selectDependant(dep)} className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition hover:border-blue-300 ${selected ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100' : 'border-slate-200 bg-white'}`}>
+                    <UserRound size={18} className={selected ? 'text-blue-600' : 'text-slate-400'} />
+                    <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{depName(dep)}</span><span className="block text-xs text-slate-500">{pending ? 'pending confirmation' : 'registered dependant'}</span></span>
+                    {selected && <CheckCircle2 size={16} className="text-blue-600" />}
+                  </button>;
+                })}
+                <button type="button" onClick={clearDependant} className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition hover:border-blue-300 ${!formData.beneficiary_id ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-100' : 'border-slate-200 bg-white'}`}>
+                  <UserRound size={18} className={!formData.beneficiary_id ? 'text-blue-600' : 'text-slate-400'} />
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-slate-900">Not on my dependants list</span><span className="block text-xs text-slate-500">Report someone not recorded as a dependant</span></span>
+                  {!formData.beneficiary_id && <CheckCircle2 size={16} className="text-blue-600" />}
+                </button>
+              </div>}
             </section>}
             {reportStep === 2 && <section className="space-y-5">
               <div><p className="text-xs font-bold uppercase tracking-wider text-blue-700">Step 2 of 3</p><h3 className="mt-2 text-xl font-semibold text-slate-950">Tell us the essentials</h3><p className="mt-1 text-sm text-slate-500">We’ll use these details to open the case for review.</p></div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Input label="First name" autoComplete="given-name" placeholder="Deceased’s first name" value={formData.deceased_first_name} onChange={(e) => setFormData({ ...formData, deceased_first_name: e.target.value })} required maxLength={100} />
-                <Input label="Last name" autoComplete="family-name" placeholder="Deceased’s last name" value={formData.deceased_last_name} onChange={(e) => setFormData({ ...formData, deceased_last_name: e.target.value })} required maxLength={100} />
+                {formData.beneficiary_id
+                  ? <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4"><CheckCircle2 size={18} className="text-emerald-600" /><div><p className="text-sm font-semibold text-slate-900">{formData.deceased_first_name} {formData.deceased_last_name}</p><p className="text-xs text-slate-500">Registered dependant — details come from the cover record.</p></div></div>
+                  : <>
+                    <Input label="First name" autoComplete="given-name" placeholder="Deceased’s first name" value={formData.deceased_first_name} onChange={(e) => setFormData({ ...formData, deceased_first_name: e.target.value })} required maxLength={100} />
+                    <Input label="Last name" autoComplete="family-name" placeholder="Deceased’s last name" value={formData.deceased_last_name} onChange={(e) => setFormData({ ...formData, deceased_last_name: e.target.value })} required maxLength={100} />
+                  </>}
                 <Input label="Date of death" type="date" max={new Date().toISOString().slice(0, 10)} value={formData.date_of_death} onChange={(e) => setFormData({ ...formData, date_of_death: e.target.value })} required />
-                <Field label="Relationship"><div className="relative"><select value={formData.relationship_to_member} onChange={(e) => selectRelationship(e.target.value)} className="h-11 w-full appearance-none rounded-xl border border-slate-300 bg-white px-3 pr-10 text-sm shadow-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"><option value="self">Member</option><option value="spouse">Spouse</option><option value="child">Child</option><option value="parent">Parent</option><option value="sibling">Sibling</option><option value="dependant">Other dependant</option></select><ChevronDown className="pointer-events-none absolute right-3 top-3 text-slate-400" size={18} /></div></Field>
+                <Field label="Relationship"><div className="relative"><select value={formData.relationship_to_member} onChange={(e) => selectRelationship(e.target.value)} className="h-11 w-full appearance-none rounded-xl border border-slate-300 bg-white px-3 pr-10 text-sm shadow-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" disabled={Boolean(formData.beneficiary_id)}><option value="self">Member</option><option value="spouse">Spouse</option><option value="child">Child</option><option value="parent">Parent</option><option value="sibling">Sibling</option><option value="dependant">Other dependant</option></select><ChevronDown className="pointer-events-none absolute right-3 top-3 text-slate-400" size={18} /></div></Field>
                 <div className="sm:col-span-2 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900"><strong>Keep it simple:</strong> an official can request supporting documents after your report is received.</div>
               </div>
             </section>}

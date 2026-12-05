@@ -17,6 +17,13 @@ import { startAssetManagerReportSchedulerJob } from "./jobs/Assetmanagerreportsc
 import { startAssetNudgesJob } from "./jobs/assetNudges.job.js";
 import { startContributionCalendarJob } from "./jobs/contributionCalendar.job.js";
 import { startMgrRoundLifecycleJob } from "./jobs/mgrRoundLifecycle.job.js";
+import { startLedgerIntegrityJob } from "./jobs/ledgerIntegrity.job.js";
+import { startAmlMonitoringJob } from "./jobs/amlMonitoring.job.js";
+import { startMarketplaceSuspensionJob } from "./jobs/marketplaceSuspension.job.js";
+import { startPersonalRemindersJob } from "./jobs/personalReminders.job.js";
+import { startPersonalTrustScoreJob } from "./jobs/personalTrustScore.job.js";
+import { startBurialCoverageSweepJob } from "./jobs/burialCoverageSweep.job.js";
+import { startBurialArrearsRemindersJob } from "./jobs/burialArrearsReminders.job.js";
 import { ensureDefaultPlans } from "./modules/billing/index.js";
 import { startFinanceEngine, registerMemberWalletPaymentListeners } from "./modules/finance/index.js";
 
@@ -101,6 +108,22 @@ async function startServer() {
         }
 
         // ============================================================
+        // WORKSPACE TEMPLATES
+        // ============================================================
+        // Seeds one WorkspaceTemplate per organization family+type from the
+        // code constants. Additive upsert: creates missing rows and bumps
+        // `version` when a preset's modules changed, so bulk-apply can tell
+        // which workspaces are behind. Code constants remain the fallback
+        // when this fails, so a seed error never blocks startup.
+        try {
+            const { seedTemplates } = await import('./modules/workspaces/workspaceTemplate.service.js');
+            const tpl = await seedTemplates();
+            console.log(` Workspace Templates: ${tpl.created} created, ${tpl.updated} updated, ${tpl.unchanged} unchanged`);
+        } catch (error) {
+            console.error(" Workspace Templates seed failed (non-fatal):", error.message);
+        }
+
+        // ============================================================
         // REGISTER PAYMENT PROVIDERS
         // ============================================================
         const paymentRegistry = initializePaymentProviders();
@@ -139,6 +162,27 @@ async function startServer() {
         startContributionCalendarJob();
         startMgrRoundLifecycleJob();
         console.log(` Contribution Calendar Rollover Job: Started [1h interval]`);
+
+        startLedgerIntegrityJob();
+        console.log(` Ledger Integrity + M-Pesa Reconciliation Job: Started [daily]`);
+
+        startAmlMonitoringJob();
+        console.log(` AML Transaction Monitoring Job: Started [6h interval]`);
+
+        startMarketplaceSuspensionJob();
+        console.log(` Marketplace Suspension Reconciliation Job: Started [daily]`);
+
+        startPersonalRemindersJob();
+        console.log(` Personal Reminders Job: Started [hourly]`);
+
+        startPersonalTrustScoreJob();
+        console.log(` Personal Trust Score Job: Started [nightly]`);
+
+        startBurialCoverageSweepJob();
+        console.log(` Burial Coverage Sweep Job: Started [daily]`);
+
+        startBurialArrearsRemindersJob();
+        console.log(` Burial Arrears Reminders Job: Started [daily]`);
 
         // ============================================================
         // START HTTP SERVER
@@ -250,7 +294,7 @@ async function startServer() {
         );
 
         console.error(
-            "Failed to start ChamaManager"
+            "Failed to start VeriCircle"
         );
 
         console.error(error);
@@ -288,6 +332,46 @@ function shutdown(signal) {
     );
 
 }
+
+// ============================================================================
+// FATAL ERROR HANDLERS
+// ============================================================================
+//
+// With this many async services, one missed `await` surfaces as an
+// unhandled rejection — and the default behaviour (a warning, then keep
+// limping) hides real corruption. Log it and shut down cleanly so the
+// process supervisor restarts us instead of serving half-failed state.
+// ============================================================================
+
+let fatalShutdownStarted = false;
+
+function fatalShutdown(reason, error) {
+
+    if (fatalShutdownStarted) return;
+    fatalShutdownStarted = true;
+
+    console.error("");
+    console.error("=======================================================");
+    console.error(`FATAL: ${reason}`);
+    console.error(error);
+    console.error("=======================================================");
+
+    // Give in-flight requests a moment, then exit non-zero so the
+    // supervisor (pm2/systemd/k8s) restarts the process.
+    server.close(() => process.exit(1));
+    setTimeout(() => process.exit(1), 5000).unref();
+
+}
+
+process.on(
+    "unhandledRejection",
+    (reason) => fatalShutdown("unhandledRejection", reason)
+);
+
+process.on(
+    "uncaughtException",
+    (error) => fatalShutdown("uncaughtException", error)
+);
 
 process.on(
     "SIGINT",

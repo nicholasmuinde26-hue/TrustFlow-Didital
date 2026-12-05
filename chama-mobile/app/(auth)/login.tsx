@@ -8,6 +8,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import GoogleSignInButton, { googleSignInAvailable } from '../../src/components/GoogleSignInButton';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { Card, colors, Field, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { BrandIcon } from '../../src/components/BrandLogo';
 import { ThemeTokens } from '../../src/theme/tokens';
 
 function LoginForm({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
@@ -50,16 +51,43 @@ export default function LoginScreen() {
       setStep('otp');
       appAlert(t('loginCodeSent'), result?.message || t('loginCodeSentFallback'));
     } catch (error: any) {
-      appAlert(t('loginErrSignin'), error?.response?.data?.message || error?.message || t('loginErrSigninFallback'));
+      const message = error?.response?.data?.message || error?.message || '';
+      // Provisioned accounts (member added by phone, admin-created, USSD)
+      // have no password — fall back to OTP sign-in automatically instead
+      // of dead-ending on the password error.
+      if (/not set up a password/i.test(message)) {
+        await submitOtpOnly();
+        return;
+      }
+      appAlert(t('loginErrSignin'), message || t('loginErrSigninFallback'));
     } finally { setBusy(false); }
   }
 
-  async function submitOtp() {
-    if (otp.trim().length < 4) return appAlert(t('loginErrCode'), t('loginErrCodeHint'));
+  async function submitOtp(code?: string) {
+    // onPress handlers pass a gesture event — only trust a real string.
+    const value = String(typeof code === 'string' ? code : otp).replace(/\D/g, '').trim();
+    if (value.length < 4) return appAlert(t('loginErrCode'), t('loginErrCodeHint'));
     setBusy(true);
-    try { await verifyOtp(identifier.trim(), otp.trim(), channel); toastApi.success(t('loginSuccess')); router.replace('/(tabs)'); }
+    try { await verifyOtp(identifier.trim(), value, channel); toastApi.success(t('loginSuccess')); router.replace('/(tabs)'); }
     catch (error: any) { appAlert(t('loginErrCodeTitle'), error?.response?.data?.message || error?.message || t('loginErrCodeFallback')); }
     finally { setBusy(false); }
+  }
+
+  // Passwordless sign-in: phone/email -> OTP code, no password. This is
+  // also the ONLY way in for accounts created without one (the new
+  // phone-first registration never sets a password).
+  async function submitOtpOnly() {
+    if (!identifier.trim()) return appAlert(t('loginErrTitle'), t('loginErrMissing'));
+    setBusy(true);
+    try {
+      const result = await sendOtp(identifier.trim(), channel);
+      setChannel(result?.channel === 'email' ? 'email' : 'sms');
+      setOtp(result?.demoAutofill && result?.devOtp ? String(result.devOtp) : '');
+      setStep('otp');
+      appAlert(t('loginCodeSent'), result?.message || t('loginCodeSentFallback'));
+    } catch (error: any) {
+      appAlert(t('loginErrSignin'), error?.response?.data?.message || error?.message || t('loginErrSigninFallback'));
+    } finally { setBusy(false); }
   }
 
   async function resend() {
@@ -83,8 +111,8 @@ export default function LoginScreen() {
           </Pressable>
 
           <View style={styles.brand}>
-            <View style={styles.brandMark}><Ionicons name="leaf" size={26} color={colors.white} /></View>
-            <Text style={styles.brandName}>ChamaManager</Text>
+            <BrandIcon size={44} style={{ borderRadius: 12 }} />
+            <Text style={styles.brandName}>VeriCircle</Text>
           </View>
           <Text style={styles.title}>{step === 'otp' ? t('loginVerify') : t('loginWelcome')}</Text>
           <Text style={styles.subtitle}>
@@ -122,6 +150,9 @@ export default function LoginScreen() {
                 </Text>
 
                 <PrimaryButton title={t('loginContinue')} onPress={submitCredentials} loading={busy} />
+                <Pressable onPress={submitOtpOnly} disabled={busy} accessibilityRole="button">
+                  <Text style={styles.secondaryAction}>{t('loginCodeOnly')}</Text>
+                </Pressable>
                 {googleSignInAvailable && (
                   <>
                     <View style={styles.dividerRow}>
@@ -145,8 +176,8 @@ export default function LoginScreen() {
               </LoginForm>
             ) : (
               <LoginForm onSubmit={submitOtp}>
-                <Field label={t('loginFieldOtp')} value={otp} onChangeText={setOtp} placeholder={t('loginOtpPlaceholder')} keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete={Platform.OS === 'web' ? 'one-time-code' : 'sms-otp'} importantForAutofill="yes" autoCorrect={false} />
-                <PrimaryButton title={t('loginVerifySignin')} onPress={submitOtp} loading={busy} />
+                <Field label={t('loginFieldOtp')} value={otp} onChangeText={(v) => { setOtp(v); if (v.replace(/\D/g, '').length === 6) submitOtp(v); }} placeholder={t('loginOtpPlaceholder')} keyboardType="number-pad" maxLength={6} textContentType="oneTimeCode" autoComplete={Platform.OS === 'web' ? 'one-time-code' : 'sms-otp'} importantForAutofill="yes" autoCorrect={false} />
+                <PrimaryButton title={t('loginVerifySignin')} onPress={() => submitOtp()} loading={busy} />
                 <Text onPress={resend} style={styles.secondaryAction}>{t('loginResend')}</Text>
                 <Text onPress={() => setStep('credentials')} style={styles.backAction}>{t('loginDifferentAccount')}</Text>
               </LoginForm>
@@ -178,10 +209,6 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   backRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 6 },
   backText: { color: c.green, fontSize: 15, fontWeight: '800' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
-  brandMark: {
-    height: 44, width: 44, backgroundColor: c.green, borderRadius: 14,
-    alignItems: 'center', justifyContent: 'center',
-  },
   brandName: { fontSize: 18, fontWeight: '900', color: c.ink },
   title: { color: c.ink, fontSize: 26, fontWeight: '900', letterSpacing: -0.4 },
   subtitle: { color: c.muted, fontSize: 15, lineHeight: 22, marginTop: -8 },

@@ -1,5 +1,5 @@
 // The marketplace is its own site on its own domain (see marketplace-web).
-// ChamaManager never renders marketplace pages; it only links out to them.
+// VeriCircle never renders marketplace pages; it only links out to them.
 // Set VITE_MARKETPLACE_URL to that domain, e.g. https://shop.example.com
 const BASE = String(import.meta.env.VITE_MARKETPLACE_URL || "http://localhost:5174").replace(/\/+$/, "");
 

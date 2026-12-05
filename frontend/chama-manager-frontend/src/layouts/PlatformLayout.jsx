@@ -35,7 +35,7 @@ export default function PlatformLayout({ children }) {
       >
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <div className="hidden sm:block"><Logo /></div>
-          <Link to="/home" className="shrink-0 sm:hidden" aria-label="ChamaManager home"><BrandMark size={34} /></Link>
+          <Link to="/home" className="shrink-0 sm:hidden" aria-label="VeriCircle home"><BrandMark size={34} /></Link>
           <WorkspaceSwitcher />
         </div>
 

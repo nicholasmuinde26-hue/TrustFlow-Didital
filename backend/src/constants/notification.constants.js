@@ -643,6 +643,17 @@ export const NOTIFICATION_TYPES = {
     requiresAction: true,
     defaultChannels: ['in-app', 'push', 'sms']
   },
+
+  BURIAL_COVERAGE_CHANGED: {
+    type: 'BURIAL_COVERAGE_CHANGED',
+    route: 'welfare-cover',
+    category: NOTIFICATION_CATEGORIES.BURIAL,
+    icon: '🛡️',
+    title: 'Burial cover status changed',
+    priority: 'high',
+    requiresAction: false,
+    defaultChannels: ['in-app', 'push', 'sms']
+  },
   
   BENEFICIARY_CLAIM_SUBMITTED: {
     type: 'BENEFICIARY_CLAIM_SUBMITTED',
@@ -744,7 +755,9 @@ export const NOTIFICATION_TYPES = {
     title: 'M-Pesa payment successful',
     priority: 'normal',
     requiresAction: false,
-    defaultChannels: ['in-app', 'toast']
+    // 'sms' = every contribution gets a texted receipt (English or
+    // Kiswahili depending on the member's USSD language preference).
+    defaultChannels: ['in-app', 'toast', 'sms']
   },
   
   MPESA_PAYMENT_FAILED: {
@@ -1007,6 +1020,7 @@ export const ROLE_NOTIFICATION_RULES = {
       'COMMITTEE_APPOINTED',
       'MEMBER_DECEASED_REPORTED',
       'BURIAL_CASE_OPENED',
+      'BURIAL_COVERAGE_CHANGED',
       'CLAIM_APPROVED',
       'CLAIM_REJECTED',
       'BENEFIT_PAYMENT_DISBURSED',
@@ -1440,6 +1454,9 @@ const ADDITIONAL_TYPES = [
   { type: 'FINANCIAL_YEAR_CLOSED', route: 'finance', category: NOTIFICATION_CATEGORIES.GOVERNANCE, icon: '📅', title: 'Financial year closed', priority: 'high', requiresAction: false, defaultChannels: ['in-app','toast'], roles: 'all' },
   { type: 'MEMBER_EXIT_REQUESTED', route: 'members', category: NOTIFICATION_CATEGORIES.MEMBERSHIP, icon: '🚪', title: 'Member exit requested', priority: 'high', requiresAction: true, defaultChannels: ['in-app'], roles: ['chairperson', 'treasurer', 'secretary'] },
   { type: 'MEMBER_EXIT_PROCESSED', route: 'members', category: NOTIFICATION_CATEGORIES.MEMBERSHIP, icon: '🚪', title: 'Member exit processed', priority: 'high', requiresAction: false, defaultChannels: ['in-app'], roles: ['member', 'chairperson', 'treasurer', 'secretary'] },
+  { type: 'PAYEE_ADDED', route: 'finance/payouts', category: NOTIFICATION_CATEGORIES.ALERT, icon: '🆕', title: 'New payout payee added', priority: 'high', requiresAction: true, defaultChannels: ['in-app','toast'], roles: ['chairperson', 'treasurer', 'secretary', 'auditor'] },
+  { type: 'PAYEE_PHONE_CHANGED', route: 'finance/payouts', category: NOTIFICATION_CATEGORIES.ALERT, icon: '📱', title: 'Payee phone number changed', priority: 'urgent', requiresAction: true, defaultChannels: ['in-app','toast'], roles: ['chairperson', 'treasurer', 'secretary', 'auditor'] },
+  { type: 'OUTFLOW_APPROVAL_REQUIRED', route: 'approvals', category: NOTIFICATION_CATEGORIES.APPROVAL, icon: '🔏', title: 'Payout approval required', priority: 'high', requiresAction: true, defaultChannels: ['in-app','toast'], roles: ['chairperson', 'secretary', 'treasurer', 'auditor'] },
 ];
 
 const ALL_ROLE_KEYS = ['member', 'treasurer', 'secretary', 'chairperson', 'auditor', 'committee_member', 'patron'];
@@ -1481,6 +1498,9 @@ export const DOMAIN_EVENTS = {
   FINANCIAL_YEAR_CLOSED: 'FINANCIAL_YEAR_CLOSED',
   MEMBER_EXIT_REQUESTED: 'MEMBER_EXIT_REQUESTED',
   MEMBER_EXIT_PROCESSED: 'MEMBER_EXIT_PROCESSED',
+  PAYEE_ADDED: 'PAYEE_ADDED',
+  PAYEE_PHONE_CHANGED: 'PAYEE_PHONE_CHANGED',
+  OUTFLOW_APPROVAL_REQUIRED: 'OUTFLOW_APPROVAL_REQUIRED',
 
   // Approvals (raise the attention popup for the officials who must decide)
   LOAN_REQUIRES_APPROVAL: 'LOAN_REQUIRES_APPROVAL',
@@ -1542,6 +1562,7 @@ export const DOMAIN_EVENTS = {
   BENEFIT_PAYMENT_DISBURSED: 'BENEFIT_PAYMENT_DISBURSED',
   BURIAL_CONTRIBUTION_REQUIRED: 'BURIAL_CONTRIBUTION_REQUIRED',
   EMERGENCY_CONTRIBUTION_OPENED: 'EMERGENCY_CONTRIBUTION_OPENED',
+  BURIAL_COVERAGE_CHANGED: 'BURIAL_COVERAGE_CHANGED',
   
   // System Events
   MPESA_PAYMENT_SUCCESSFUL: 'MPESA_PAYMENT_SUCCESSFUL',

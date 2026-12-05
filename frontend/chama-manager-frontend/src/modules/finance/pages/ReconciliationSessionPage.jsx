@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   Landmark,
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   Loader2,
   AlertTriangle,
+  FileUp,
 } from "lucide-react";
 import useWorkspace from "../../../app/hooks/useWorkspace";
 import useReconciliationSession from "../hooks/useReconciliationSession";
@@ -119,6 +120,69 @@ function AddLineRow({ workspaceId, sessionId, onAdded }) {
       </div>
       {error && <p className="mt-2 text-xs font-semibold text-rose-600">{error}</p>}
     </form>
+  );
+}
+
+// Bulk-load statement lines from a bank CSV export (Equity, KCB,
+// Co-operative Bank or a generic layout) instead of typing them in.
+function ImportStatementRow({ workspaceId, sessionId, onImported }) {
+  const fileRef = useRef(null);
+  const [bank, setBank] = useState("auto");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  const submit = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const csv = await file.text();
+      const result = await financeService.importReconciliationStatement(workspaceId, sessionId, { bank, csv });
+      setNotice(
+        `${result.imported ?? 0} lines imported${result.skipped ? `, ${result.skipped} rows skipped` : ""}.`
+      );
+      await onImported?.();
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || "Could not import that file.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-2xl border border-dashed border-slate-300 p-4 dark:border-slate-700">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="text-xs font-bold text-slate-600 dark:text-slate-300">Bank</label>
+        <select
+          value={bank}
+          onChange={(e) => setBank(e.target.value)}
+          className="rounded-xl border border-slate-300 bg-white p-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        >
+          <option value="auto">Auto-detect</option>
+          <option value="equity">Equity Bank</option>
+          <option value="kcb">KCB Bank</option>
+          <option value="coop">Co-operative Bank</option>
+        </select>
+        <input ref={fileRef} type="file" accept=".csv,text/csv,text/plain" className="hidden" onChange={submit} />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <FileUp size={14} />}
+          Import statement CSV
+        </button>
+        <span className="text-[11px] text-slate-400">Equity, KCB, Co-op or any CSV with date + amount columns.</span>
+      </div>
+      {notice && <p className="mt-2 text-xs font-semibold text-emerald-600">{notice}</p>}
+      {error && <p className="mt-2 text-xs font-semibold text-rose-600">{error}</p>}
+    </div>
   );
 }
 
@@ -485,7 +549,10 @@ export default function ReconciliationSessionPage() {
 
         {isTreasurer && isInProgress && (
           <div className="mt-4">
-            <AddLineRow workspaceId={workspaceId} sessionId={sessionId} onAdded={refetch} />
+            <ImportStatementRow workspaceId={workspaceId} sessionId={sessionId} onImported={refetch} />
+            <div className="mt-3">
+              <AddLineRow workspaceId={workspaceId} sessionId={sessionId} onAdded={refetch} />
+            </div>
           </div>
         )}
       </Card>

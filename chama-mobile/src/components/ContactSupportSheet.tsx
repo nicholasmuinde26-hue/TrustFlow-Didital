@@ -18,9 +18,9 @@ type Props = {
 };
 
 const SUPPORT_PHONE = '+254700000000';
-const SUPPORT_EMAIL = 'support@chamamanager.co.ke';
+const SUPPORT_EMAIL = 'support@nicholasmuinde26.co.ke';
 const SUPPORT_WA = '254700000000';
-const SUPPORT_WEB = 'https://app.chamamanager.co.ke/support';
+const SUPPORT_WEB = 'https://app.vericircle.co.ke/support';
 
 export default function ContactSupportSheet({ visible, onClose }: Props) {
   const { t, language } = useI18n();
@@ -83,7 +83,7 @@ export default function ContactSupportSheet({ visible, onClose }: Props) {
 
   const handleWhatsApp = () => {
     const text = encodeURIComponent(
-      `Hello ChamaManager Support! I am ${user?.name || 'a member'} from ${
+      `Hello VeriCircle Support! I am ${user?.name || 'a member'} from ${
         activeWorkspace?.name || 'my chama'
       }. I need assistance.`
     );
@@ -96,7 +96,7 @@ export default function ContactSupportSheet({ visible, onClose }: Props) {
 
   const handleEmail = () => {
     const subject = encodeURIComponent(
-      `Support Request: ${activeWorkspace?.name || 'ChamaManager'} - ${user?.name || user?.phone || ''}`
+      `Support Request: ${activeWorkspace?.name || 'VeriCircle'} - ${user?.name || user?.phone || ''}`
     );
     void handleOpenUrl(`mailto:${SUPPORT_EMAIL}?subject=${subject}`);
   };
@@ -172,7 +172,7 @@ export default function ContactSupportSheet({ visible, onClose }: Props) {
             <View style={{ flex: 1 }}>
               <Text style={styles.idName}>{user?.name || user?.phone || 'Chama Member'}</Text>
               <Text style={styles.idSub}>
-                {activeWorkspace?.name || 'ChamaManager'} · {user?.phone || user?.email || ''}
+                {activeWorkspace?.name || 'VeriCircle'} · {user?.phone || user?.email || ''}
               </Text>
             </View>
           </View>

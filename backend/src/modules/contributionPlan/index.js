@@ -12,3 +12,4 @@ export { previewContributionPayment, applyContributionPayment } from './contribu
 export { proposePlanChange, handlePlanChangeDecision } from './contributioncalendar.service.js';
 export { hubDashboard, hubMatrix, hubMyMonth, hubStatement } from './contributionHub.controller.js';
 export { applyCarryForward } from './contributioncalendar.service.js';
+export { default as standingOrderRoutes } from './standingOrder.routes.js';

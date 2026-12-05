@@ -1,6 +1,6 @@
 import express from "express";
 import { protect } from "../../middleware/auth.middleware.js";
-import { acceptInvite, previewInvite, getMyPendingRequests } from "./chamaOperations.service.js";
+import { acceptInvite, previewInvite, getMyPendingRequests, getMyInvitations, respondToInvitation } from "./chamaOperations.service.js";
 const router = express.Router();
 
 // ========================================
@@ -20,6 +20,49 @@ router.get("/mine/pending", protect, async (req, res, next) => {
   try {
     const requests = await getMyPendingRequests(req.user._id);
     res.json({ success: true, data: { requests } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ========================================
+// GET /api/v1/chama-invitations/mine/invitations
+// GET /api/v1/chama-invitations
+// ========================================
+//
+// Phone-bound invite links addressed to the current user's account
+// phone — the Chama-side counterpart of
+// GET /contribution-groups/invitations. "pending" (default) returns
+// only links still usable; ?status=all includes history. Declared
+// before /:token so "mine" is never read as a token.
+//
+// ========================================
+
+const myInvitationsHandler = async (req, res, next) => {
+  try {
+    const result = await getMyInvitations(req.user._id, { status: req.query.status });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+router.get("/mine/invitations", protect, myInvitationsHandler);
+router.get("/", protect, myInvitationsHandler);
+
+// ========================================
+// PATCH /api/v1/chama-invitations/:invitationId/respond
+// ========================================
+//
+// Accept/decline a phone-bound invite listed under /mine/invitations.
+// Two-segment path — can't collide with /:token.
+//
+// ========================================
+
+router.patch("/:invitationId/respond", protect, async (req, res, next) => {
+  try {
+    const result = await respondToInvitation(req.params.invitationId, req.user._id, req.body?.action);
+    res.json({ success: true, data: result });
   } catch (error) {
     next(error);
   }

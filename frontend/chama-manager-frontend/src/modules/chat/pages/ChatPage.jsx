@@ -115,10 +115,18 @@ export default function ChatPage() {
 
   const userId = user?.id ?? user?._id;
   const workspace = workspaces.find((item) => String(item.id ?? item._id) === String(workspaceId));
+  // Chat only knows two member models. Burial chamas are Chama documents
+  // underneath, so 'burial-chama' maps to 'chama' — same normalization the
+  // mobile app applies. Anything else disables chat queries.
+  const chatType = workspace?.type === "contribution-group"
+    ? "contribution-group"
+    : ["chama", "burial-chama"].includes(workspace?.type)
+      ? "chama"
+      : undefined;
 
   const { data: groupMessages = [], isLoading: groupLoading, isError: groupError } = useMessages(
     workspaceId,
-    workspace?.type
+    chatType
   );
   const sendGroupMessage = useSendMessage(workspaceId, user);
 
@@ -133,8 +141,8 @@ export default function ChatPage() {
   const onlineCount = presence.filter((p) => p.status === "online").length;
 
   const { data: membersList = [] } = useMembers(workspace?.type, workspaceId);
-  const { data: directConversations = [] } = useDirectConversations(workspaceId, workspace?.type);
-  const { data: unreadCounts = { workspace: 0, direct: [] } } = useChatUnreadCounts(workspaceId, workspace?.type);
+  const { data: directConversations = [] } = useDirectConversations(workspaceId, chatType);
+  const { data: unreadCounts = { workspace: 0, direct: [] } } = useChatUnreadCounts(workspaceId, chatType);
   const { mutate: markConversationRead } = useMarkConversationRead(workspaceId);
   const chatToastEnabled = notificationPreferences?.default_channels?.toast !== false &&
     notificationPreferences?.category_preferences?.system?.toast !== false;
@@ -185,7 +193,7 @@ export default function ChatPage() {
             }];
           });
           queryClient.invalidateQueries({ queryKey: ["direct-messages", activeDirect.userId] });
-          markConversationRead({ workspaceType: workspace?.type, conversationType: "direct", recipientUserId: activeDirect.userId });
+          markConversationRead({ workspaceType: chatType, conversationType: "direct", recipientUserId: activeDirect.userId });
         } else if (chatToastEnabled) {
           const senderId = String(event.sender?.id || "");
           const member = membersList.find((item) => {
@@ -227,7 +235,7 @@ export default function ChatPage() {
         });
         queryClient.invalidateQueries({ queryKey: ["messages", workspaceId] });
         queryClient.invalidateQueries({ queryKey: ["chat-unread", workspaceId] });
-        if (isGroupOpen) markConversationRead({ workspaceType: workspace?.type, conversationType: "workspace" });
+        if (isGroupOpen) markConversationRead({ workspaceType: chatType, conversationType: "workspace" });
         else if (chatToastEnabled && event.id) {
           toast.custom((t) => (
             <ChatIncomingToast
@@ -246,7 +254,7 @@ export default function ChatPage() {
     };
     socket.on("chat:new", onChatMessage);
     return () => socket.off("chat:new", onChatMessage);
-  }, [socket, queryClient, workspaceId, activeDirect?.userId, isGroupOpen, workspace?.type, workspace?.name, membersList, chatToastEnabled, directUserId, markConversationRead, setSearchParams]);
+  }, [socket, queryClient, workspaceId, activeDirect?.userId, isGroupOpen, chatType, workspace?.name, membersList, chatToastEnabled, directUserId, markConversationRead, setSearchParams]);
 
   const isDirectView = Boolean(activeDirect);
   const hasActiveConversation = isGroupOpen || isDirectView;
@@ -270,17 +278,17 @@ export default function ChatPage() {
       : "closed";
 
   useEffect(() => {
-    if (!hasActiveConversation || !workspace?.type) return;
+    if (!hasActiveConversation || !chatType) return;
     if (isDirectView) {
       markConversationRead({
-        workspaceType: workspace.type,
+        workspaceType: chatType,
         conversationType: "direct",
         recipientUserId: activeDirect.userId,
       });
     } else {
-      markConversationRead({ workspaceType: workspace.type, conversationType: "workspace" });
+      markConversationRead({ workspaceType: chatType, conversationType: "workspace" });
     }
-  }, [conversationKey, hasActiveConversation, workspace?.type, markConversationRead]);
+  }, [conversationKey, hasActiveConversation, chatType, markConversationRead]);
 
   useLayoutEffect(() => {
     const pane = messagePaneRef.current;
@@ -620,7 +628,7 @@ export default function ChatPage() {
             onSend={(payload) =>
               isDirectView
                 ? sendDirectMessage.mutateAsync(payload)
-                : sendGroupMessage.mutateAsync({ ...payload, workspaceType: workspace?.type })
+                : sendGroupMessage.mutateAsync({ ...payload, workspaceType: chatType })
             }
           />
         </div>

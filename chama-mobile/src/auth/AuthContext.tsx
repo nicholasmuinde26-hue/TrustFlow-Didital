@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import api, { unwrap } from '../api/client';
 import { queryClient } from '../api/queryClient';
 import { resetWalletVisibility } from '../features/finance/walletVisibility';
@@ -23,6 +24,8 @@ type AuthValue = {
   register: (payload: { name: string; phone: string; password: string; email?: string; channel: string }) => Promise<any>;
   sendOtp: (identifier: string, channel: string) => Promise<any>;
   verifyOtp: (identifier: string, otpCode: string, channel: string) => Promise<void>;
+  /** Phone-first sign-up step 2: name + birth year + intent (idempotent). */
+  completeProfile: (payload: { name?: string; birthYear?: number; intent?: string }) => Promise<any>;
   selectWorkspace: (workspace: Workspace) => Promise<void>; refresh: () => Promise<void>; logout: () => Promise<void>;
   /** Store tokens from a non-password sign-in (e.g. Google) and load session. */
   loginWithTokens: (data: { accessToken: string; refreshToken?: string; user?: User | null }) => Promise<void>;
@@ -30,6 +33,25 @@ type AuthValue = {
 
 const AuthContext = createContext<AuthValue | null>(null);
 const payload = <T,>(response: { data: any }) => response.data?.data ?? response.data as T;
+
+// expo-crypto's native module is absent in some runtimes (e.g. Expo Go),
+// where a static import crashes the whole app at module-eval time. Load it
+// lazily and fall back to a plain UUID — the device id is an opaque client
+// identifier bound via OTP, so it does not need crypto-strength randomness.
+const fallbackUUID = (): string => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+  const r = (Math.random() * 16) | 0;
+  const v = c === 'x' ? r : (r & 0x3) | 0x8;
+  return v.toString(16);
+});
+
+const randomUUID = async (): Promise<string> => {
+  try {
+    const Crypto = await import('expo-crypto');
+    return Crypto.randomUUID();
+  } catch {
+    return fallbackUUID();
+  }
+};
 
 export function AuthProvider({ children }: React.PropsWithChildren) {
   const [user, setUser] = useState<User | null>(null);
@@ -90,13 +112,32 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     return payload<any>(await api.post('/auth/send-otp', { identifier, phone: identifier, channel }));
   }, []);
   const verifyOtp = useCallback(async (identifier: string, otpCode: string, channel: string) => {
-    const data = payload<any>(await api.post('/auth/verify-otp', { identifier, phone: identifier, otpCode, channel }));
+    // Stable per-install device id — the server binds it as a trusted
+    // device (verification L1) only after the OTP proves the phone.
+    let deviceId = await SecureStore.getItemAsync('vc_device_id');
+    if (!deviceId) {
+      deviceId = await randomUUID();
+      await SecureStore.setItemAsync('vc_device_id', deviceId);
+    }
+    const data = payload<any>(await api.post('/auth/verify-otp', {
+      identifier, phone: identifier, otpCode, channel,
+      deviceId,
+      devicePlatform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web',
+      deviceLabel: `${Platform.OS} device`,
+    }));
     if (!data?.accessToken) throw new Error('Sign in succeeded without an access token. Please try again.');
     await SecureStore.setItemAsync('accessToken', data.accessToken);
     if (data.refreshToken) await SecureStore.setItemAsync('refreshToken', data.refreshToken);
     setUser(data.user ?? null);
     await loadWorkspaceData();
   }, [loadWorkspaceData]);
+  const completeProfile = useCallback(async (input: { name?: string; birthYear?: number; intent?: string }) => {
+    const response = await api.post('/auth/complete-profile', input);
+    const data = payload<any>(response);
+    // Keep the session user in sync with the fields just saved.
+    setUser((prev) => (prev ? { ...prev, ...(data?.user ?? {}) } : prev));
+    return data;
+  }, []);
   const loginWithTokens = useCallback(async (data: { accessToken: string; refreshToken?: string; user?: User | null }) => {
     if (!data?.accessToken) throw new Error('Sign in succeeded without an access token.');
     await SecureStore.setItemAsync('accessToken', data.accessToken);
@@ -125,7 +166,7 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
     setUser(null); setWorkspaceState(null); setWorkspaces([]);
   }, []);
 
-  const value = useMemo(() => ({ user, workspace, workspaces, loading, login, register, sendOtp, verifyOtp, loginWithTokens, selectWorkspace, refresh, logout }), [user, workspace, workspaces, loading, login, register, sendOtp, verifyOtp, loginWithTokens, selectWorkspace, refresh, logout]);
+  const value = useMemo(() => ({ user, workspace, workspaces, loading, login, register, sendOtp, verifyOtp, completeProfile, loginWithTokens, selectWorkspace, refresh, logout }), [user, workspace, workspaces, loading, login, register, sendOtp, verifyOtp, completeProfile, loginWithTokens, selectWorkspace, refresh, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -16,6 +16,7 @@ import { accountingService, creditMemberWallet } from '../finance/index.js';
 import { toDecimal } from '../../shared/decimal.js';
 import mongoose from 'mongoose';
 import Notification from '../../models/Notification.js';
+import { enabledChamaIdSet } from '../../jobs/moduleGate.js';
 import { sendSms, isSmsChannelConfigured } from '../../services/notifications/sms.service.js';
 import { sendWhatsappNotification, isWhatsappChannelConfigured } from '../../services/notifications/whatsapp.service.js';
 
@@ -1042,12 +1043,16 @@ class MgrService {
   }
 
   async advanceDueRounds(now = new Date()) {
+    // Chamas that switched merry-go-round off keep their data but the cycle
+    // must pause: no interval endings, promotions or reminders for them.
+    const enabledChamaIds = await enabledChamaIdSet('mgr');
     const endedRounds = await MgrRound.find({
       status: { $nin: ['upcoming', 'paid', 'reconciled', 'completed'] },
       round_end: { $ne: null, $lte: now },
       interval_ended_at: null,
     }).populate('policy_id', 'created_by');
     for (const round of endedRounds) {
+      if (!enabledChamaIds.has(String(round.chama_id))) continue;
       const ended = await MgrRound.findOneAndUpdate(
         { _id: round._id, interval_ended_at: null },
         { $set: { interval_ended_at: now } },
@@ -1064,6 +1069,7 @@ class MgrService {
     const dueRounds = await MgrRound.find({ status: 'upcoming', due_date: { $lte: now } }).populate('policy_id');
     let promoted = 0;
     for (const round of dueRounds) {
+      if (!enabledChamaIds.has(String(round.chama_id))) continue;
       if (round.round_number > 1) {
         const previous = await MgrRound.findOne({ policy_id: round.policy_id?._id || round.policy_id, round_number: round.round_number - 1 }).select('status');
         if (!previous || !['received', 'reconciled', 'completed'].includes(previous.status)) continue;
@@ -1106,6 +1112,7 @@ class MgrService {
       interval_ended_at: null,
     }).populate('policy_id', 'created_by name');
     for (const round of endingSoon) {
+      if (!enabledChamaIds.has(String(round.chama_id))) continue;
       const already = await MgrAuditLog.exists({ round_id: round._id, event_type: 'ROUND_ENDING_SOON' });
       if (already) continue;
       await MgrAuditLog.create({

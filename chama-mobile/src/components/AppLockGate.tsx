@@ -8,6 +8,7 @@ import { useAppSettings } from '../settings/appSettings';
 import { useI18n } from '../i18n/LanguageContext';
 import { authenticateWithBiometrics, hasBiometrics } from '../leadership/biometrics';
 import { colors } from './ui';
+import { BrandIcon } from './BrandLogo';
 
 /**
  * App lock — when enabled in Settings, the dashboard is covered by a
@@ -69,10 +70,8 @@ export default function AppLockGate() {
   return (
     <View style={styles.overlay} accessibilityViewIsModal>
       <View style={styles.card}>
-        <View style={styles.logoMark}>
-          <Ionicons name="lock-closed" size={30} color={colors.white} />
-        </View>
-        <Text style={styles.title}>ChamaManager</Text>
+        <BrandIcon size={64} style={{ borderRadius: 18, marginBottom: 6 }} />
+        <Text style={styles.title}>VeriCircle</Text>
         <Text style={styles.sub}>{t('lockSub')}</Text>
         <Pressable
             style={styles.unlockBtn}
@@ -116,11 +115,6 @@ const styles = StyleSheet.create({
     width: '82%',
     maxWidth: 340,
     gap: 8,
-  },
-  logoMark: {
-    width: 64, height: 64, borderRadius: 20,
-    backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center',
-    marginBottom: 6,
   },
   title: { color: colors.ink, fontSize: 22, fontWeight: '900' },
   sub: { color: colors.muted, fontSize: 14, marginBottom: 10 },

@@ -10,6 +10,7 @@ import { burialApi } from '../../src/features/burial/api';
 import ScreenHeader from '../../src/components/ScreenHeader';
 import { SkeletonListItem } from '../../src/components/LoadingSkeleton';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../../src/components/ui';
+import { StatusPill } from '../../src/components/kit';
 import EmptyState from '../../src/components/EmptyState';
 import { useI18n } from '../../src/i18n/LanguageContext';
 import { I18nKey } from '../../src/constants/i18n';
@@ -220,11 +221,10 @@ export default function FundraisingScreen() {
                       {linked || campaign.description || t('generalWelfare')}
                     </Text>
                   </View>
-                  <View style={[styles.statusBadge, { backgroundColor: campaign.status === 'active' ? `${colors.green}18` : `${colors.muted}18` }]}>
-                    <Text style={[styles.statusText, { color: campaign.status === 'active' ? colors.green : colors.muted }]}>
-                      {String(campaign.status || '').replace(/_/g, ' ')}
-                    </Text>
-                  </View>
+                  <StatusPill
+                    label={String(campaign.status || '').replace(/_/g, ' ')}
+                    tone={campaign.status === 'active' ? 'green' : campaign.status === 'completed' ? 'teal' : campaign.status === 'cancelled' ? 'red' : 'amber'}
+                  />
                 </View>
 
                 <View style={styles.progressRow}>
@@ -382,7 +382,7 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   actionChipText: { fontSize: 13, fontWeight: '800', color: c.green },
   statsRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 12 },
   statCard: { flex: 1, alignItems: 'center', paddingVertical: 12, gap: 2 },
-  statValue: { fontSize: 15, fontWeight: '800', color: c.ink },
+  statValue: { fontSize: 15, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
   statLabel: { fontSize: 10, fontWeight: '700', color: c.muted, textTransform: 'uppercase' },
   filterTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 16 },
   filterTab: {
@@ -403,10 +403,9 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   campaignTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   campaignTitle: { fontSize: 15, fontWeight: '800', color: c.ink },
   campaignSub: { fontSize: 12, color: c.muted, marginTop: 2 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100 },
-  statusText: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
+
   progressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  progressRaised: { fontSize: 14, fontWeight: '800', color: c.ink },
+  progressRaised: { fontSize: 14, fontWeight: '800', color: c.ink, fontVariant: ['tabular-nums'] },
   progressTarget: { fontSize: 12, color: c.muted },
   progressTrack: { height: 8, borderRadius: 4, backgroundColor: c.mint, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 4, backgroundColor: c.green },

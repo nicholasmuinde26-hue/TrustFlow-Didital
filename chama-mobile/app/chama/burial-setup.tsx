@@ -419,6 +419,36 @@ function StepPayments({ data, onChange }: { data: any; onChange: (p: any) => voi
           keyboardType="numeric"
         />
       )}
+
+      {/* Fundraising — auto-open a case-linked harambee on approval */}
+      <Pressable
+        style={wizStyles.toggleRow}
+        onPress={() => onChange({
+          fundraising_rules: {
+            ...(data?.fundraising_rules || {}),
+            auto_open_on_case_approval: !data?.fundraising_rules?.auto_open_on_case_approval,
+          },
+        })}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: Boolean(data?.fundraising_rules?.auto_open_on_case_approval) }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={wizStyles.label}>{t('wizAutoHarambee')}</Text>
+          <Text style={wizStyles.hint}>{t('wizAutoHarambeeSub')}</Text>
+        </View>
+        <View style={[wizStyles.switch, data?.fundraising_rules?.auto_open_on_case_approval && wizStyles.switchOn]}>
+          <View style={[wizStyles.switchKnob, data?.fundraising_rules?.auto_open_on_case_approval && wizStyles.switchKnobOn]} />
+        </View>
+      </Pressable>
+      {data?.fundraising_rules?.auto_open_on_case_approval && (
+        <LabeledInput
+          label={t('wizHarambeeTarget')}
+          value={data?.fundraising_rules?.default_campaign_target}
+          onChange={(v) => onChange({ fundraising_rules: { ...(data?.fundraising_rules || {}), default_campaign_target: v } })}
+          placeholder={t('wizHarambeeTargetPh')}
+          keyboardType="numeric"
+        />
+      )}
     </View>
   );
 }
@@ -758,4 +788,16 @@ const wizStyles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   navBtnGhost: {},
   navBtnText: { fontSize: 14, fontWeight: '800', color: c.ink },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4 },
+  switch: {
+    width: 46, height: 28, borderRadius: 14,
+    backgroundColor: c.line, justifyContent: 'center', paddingHorizontal: 3,
+  },
+  switchOn: { backgroundColor: c.green },
+  switchKnob: {
+    width: 22, height: 22, borderRadius: 11,
+    backgroundColor: c.white, alignSelf: 'flex-start',
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1,
+  },
+  switchKnobOn: { alignSelf: 'flex-end' },
 }));

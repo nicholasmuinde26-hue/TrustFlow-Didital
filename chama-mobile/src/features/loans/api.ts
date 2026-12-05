@@ -24,8 +24,15 @@ export const loansApi = {
   getMyLoans: async (workspaceId: string) => {
     return unwrap<Loan[]>(await api.get(`/chamas/${workspaceId}/loans/me`));
   },
-  requestLoan: async (workspaceId: string, data: { amount: number; purpose: string; duration_months: number }) => {
-    return unwrap<Loan>(await api.post(`/chamas/${workspaceId}/loans`, data));
+  requestLoan: async (workspaceId: string, data: { amount: number; purpose: string; duration_months: number; repayment_frequency?: string }) => {
+    // Backend Loanapplication.service expects snake_case fields:
+    // repayment_period_months (+ optional repayment_frequency, default monthly).
+    return unwrap<Loan>(await api.post(`/chamas/${workspaceId}/loans`, {
+      amount: data.amount,
+      purpose: data.purpose,
+      repayment_period_months: data.duration_months,
+      repayment_frequency: data.repayment_frequency || 'monthly',
+    }));
   },
   // Officials-only loan book — same endpoint the web Leadership Desk uses.
   getPortfolio: async (workspaceId: string) => {

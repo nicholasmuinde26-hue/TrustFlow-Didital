@@ -27,7 +27,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(() => {
     const modules = capabilities?.modules || workspace?.modules || [];
     const role = capabilities?.role || workspace?.role || 'member';
-    const wsType = capabilities?.workspaceType || workspace?.type || 'chama';
+    // Prefer the /workspaces payload — it distinguishes burial-chama from
+    // chama; capabilities.workspaceType historically collapsed both to
+    // 'chama' (backend now reports the real type too).
+    const wsType = workspace?.type || capabilities?.workspaceType || 'chama';
     const isOfficial = canViewLeadershipDesk(role, wsType);
     return {
       activeWorkspace: workspace,

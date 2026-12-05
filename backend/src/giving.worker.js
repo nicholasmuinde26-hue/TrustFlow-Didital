@@ -23,6 +23,19 @@ async function start() {
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
+
+  let fatalStarted = false;
+  const fatal = async (reason, error) => {
+    if (fatalStarted) return;
+    fatalStarted = true;
+    console.error(JSON.stringify({ level: 'error', event: 'giving_worker_fatal', reason, message: error?.message }));
+    clearInterval(reconciliationTimer);
+    clearInterval(groupLifecycleTimer);
+    await mongoose.disconnect().catch(() => {});
+    process.exit(1);
+  };
+  process.on('unhandledRejection', (reason) => fatal('unhandledRejection', reason));
+  process.on('uncaughtException', (error) => fatal('uncaughtException', error));
 }
 
 start().catch((error) => {

@@ -27,7 +27,7 @@ export default function CallScreen() {
       roomName: room,
       width: '100%',
       height: '100%',
-      parentNode: document.getElementById('jitsi'),
+      parentNode: null,
       userInfo: { displayName },
       configOverwrite: {
         startWithAudioMuted: false,

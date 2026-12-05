@@ -18,15 +18,16 @@ const LOAN_ACCOUNTS = {
   MEMBER_SAVINGS: { code: 'MEMBER_SAVINGS', name: 'Member Savings', account_type: 'liability', normal_balance: 'credit', account_category: 'savings' },
 };
 
-async function getOrCreateAccount(code, chamaId) {
+async function getOrCreateAccount(code, chamaId, session = null) {
   const spec = LOAN_ACCOUNTS[code];
   if (!spec) throw new Error(`Unknown loan account code '${code}'`);
 
-  let account = await FinancialAccount.findOne({ owner_type: 'Chama', owner_id: chamaId, account_code: spec.code });
+  const opts = session ? { session } : {};
+  let account = await FinancialAccount.findOne({ owner_type: 'Chama', owner_id: chamaId, account_code: spec.code }, null, opts);
   if (account) return account;
 
   try {
-    account = await FinancialAccount.create({
+    [account] = await FinancialAccount.create([{
       owner_type: 'Chama',
       owner_id: chamaId,
       name: spec.name,
@@ -36,12 +37,12 @@ async function getOrCreateAccount(code, chamaId) {
       account_category: spec.account_category,
       current_balance: 0,
       status: 'active',
-    });
+    }], opts);
   } catch (error) {
     // Concurrent creation lost the race — read the account another
     // request just created instead of failing the whole operation.
     if (error?.code === 11000) {
-      account = await FinancialAccount.findOne({ owner_type: 'Chama', owner_id: chamaId, account_code: spec.code });
+      account = await FinancialAccount.findOne({ owner_type: 'Chama', owner_id: chamaId, account_code: spec.code }, null, opts);
     } else {
       throw error;
     }
@@ -128,8 +129,8 @@ async function postJournal({ chamaId, memberId, transactionType, amount, descrip
  *   Credit M-Pesa Clearing    (asset down — cash left the Chama)
  */
 export async function postDisbursement({ chama, loan, userId, session = null }) {
-  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id);
-  const cash = await getOrCreateAccount('MPESA_CLEARING', chama._id);
+  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id, session);
+  const cash = await getOrCreateAccount('MPESA_CLEARING', chama._id, session);
 
   return postJournal({
     chamaId: chama._id,
@@ -156,10 +157,10 @@ export async function postDisbursement({ chama, loan, userId, session = null }) 
  *   Credit Loan Penalty Income       (penalty portion)
  */
 export async function postRepayment({ chama, loan, payment, userId, session = null }) {
-  const cash = await getOrCreateAccount('MPESA_CLEARING', chama._id);
-  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id);
-  const interestIncome = await getOrCreateAccount('INTEREST_INCOME', chama._id);
-  const penaltyIncome = await getOrCreateAccount('PENALTY_INCOME', chama._id);
+  const cash = await getOrCreateAccount('MPESA_CLEARING', chama._id, session);
+  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id, session);
+  const interestIncome = await getOrCreateAccount('INTEREST_INCOME', chama._id, session);
+  const penaltyIncome = await getOrCreateAccount('PENALTY_INCOME', chama._id, session);
 
   const legs = [{ account: cash, entry_type: entryType(cash, 'increase'), amount: payment.amount, description: 'Loan repayment received' }];
 
@@ -195,8 +196,8 @@ export async function postRepayment({ chama, loan, payment, userId, session = nu
  *   Credit Loans Receivable (the borrower's outstanding loan shrinks)
  */
 export async function postGuarantorRecovery({ chama, loan, amount, userId, session = null }) {
-  const savings = await getOrCreateAccount('MEMBER_SAVINGS', chama._id);
-  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id);
+  const savings = await getOrCreateAccount('MEMBER_SAVINGS', chama._id, session);
+  const loanReceivable = await getOrCreateAccount('LOAN_RECEIVABLE', chama._id, session);
 
   return postJournal({
     chamaId: chama._id,

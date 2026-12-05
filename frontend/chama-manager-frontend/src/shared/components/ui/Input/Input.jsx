@@ -28,8 +28,8 @@ export default function Input({
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         className={cn(
-          "h-11 w-full rounded-[var(--radius-control)] border bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/20 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500",
-          error ? "border-red-500 focus:border-red-600 focus:ring-red-500/20" : "border-slate-300 dark:border-slate-700",
+          "h-11 w-full rounded-[var(--radius-control)] border bg-white px-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-primary focus:ring-2 focus:ring-primary/20 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-400 dark:[color-scheme:dark]",
+          error ? "border-red-500 focus:border-red-600 focus:ring-red-500/20" : "border-slate-300 dark:border-slate-600",
           className
         )}
         {...props}

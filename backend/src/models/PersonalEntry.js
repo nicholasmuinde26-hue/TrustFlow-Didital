@@ -75,11 +75,33 @@ const personalEntrySchema = new mongoose.Schema(
     },
     // External payment reference if the user wants to trace it (M-PESA code etc).
     reference: { type: String, trim: true, maxlength: 100, default: null },
+    // How the entry was captured. Drives the trust score's evidence tier:
+    // 'sms_import' (parsed M-Pesa SMS) rates above hand-typed 'manual'.
+    origin: {
+      type: String,
+      enum: ['manual', 'ussd', 'sms_import', 'api'],
+      default: 'manual',
+      index: true,
+    },
   },
   { timestamps: true }
 );
 
 personalEntrySchema.index({ userId: 1, occurredAt: -1 });
 personalEntrySchema.index({ userId: 1, entryType: 1, occurredAt: -1 });
+
+// Idempotency for automated imports (USSD retries, M-Pesa SMS drafts, future
+// bank feeds): one entry per (user, external reference). Partial — only
+// string references participate, so manual entries (reference: null) are
+// unaffected. Run scripts/dedupePersonalEntryReferences.js BEFORE this index
+// builds if the collection already holds duplicates.
+personalEntrySchema.index(
+  { userId: 1, reference: 1 },
+  {
+    unique: true,
+    name: 'userId_reference_unique',
+    partialFilterExpression: { reference: { $type: 'string' } },
+  }
+);
 
 export default mongoose.models.PersonalEntry || mongoose.model('PersonalEntry', personalEntrySchema);

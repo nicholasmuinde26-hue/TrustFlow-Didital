@@ -6,19 +6,43 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from '@/src/settings/haptics';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { useQuery } from '@tanstack/react-query';
-import { useAuth } from '../../../src/auth/AuthContext';
 import { useWorkspace } from '../../../src/workspace/WorkspaceContext';
 import { burialApi } from '../../../src/features/burial/api';
-import { useBurialCaseAction, useCaseLevyCollection } from '../../../src/features/burial/hooks';
+import {
+  canCalculateBenefit,
+  canDisbursePayout,
+  canRecordHomeVisit,
+  canRequestPayout,
+  canResolveFraudFlag,
+  canTransitionStatus,
+  canVerifyCaseDocument,
+  canVoteOnCase,
+  nextCaseStatuses,
+} from '../../../src/features/burial/caseWorkflow';
+import { useBurialCaseAction, useCase, useCaseLevyCollection } from '../../../src/features/burial/hooks';
 import ScreenHeader from '../../../src/components/ScreenHeader';
 import { SkeletonListItem } from '../../../src/components/LoadingSkeleton';
 import { Card, colors, formatKes, PrimaryButton, Screen, themedSheet } from '../../../src/components/ui';
+import { CHIP_TONES, StatusPill, type ChipTone } from '../../../src/components/kit';
 import EmptyState from '../../../src/components/EmptyState';
 import { useI18n } from '../../../src/i18n/LanguageContext';
+import { I18nKey } from '../../../src/constants/i18n';
+import PaymentSheet, { type PaymentRequest } from '../../../src/features/payments/PaymentSheet';
 import { ThemeTokens } from '../../../src/theme/tokens';
 
 const CLOSED_STATUSES = ['disbursed', 'closed', 'rejected', 'cancelled', 'confirmed'];
+
+// The benevolent payout journey — same stages the Leadership Desk shows.
+const PAYOUT_JOURNEY: { key: I18nKey }[] = [
+  { key: 'journeyReported' }, { key: 'journeyReview' }, { key: 'journeyVerified' },
+  { key: 'journeyEligibility' }, { key: 'journeyBenefit' }, { key: 'journeyCommittee' },
+  { key: 'journeyApproved' }, { key: 'journeyPayout' }, { key: 'journeyDisbursed' },
+];
+const JOURNEY_INDEX: Record<string, number> = {
+  reported: 0, documents_pending: 0, under_review: 1, verified: 2,
+  eligibility_check: 3, benefit_calculated: 4, committee_review: 5,
+  approved: 6, payment_authorized: 7, disbursement: 8, confirmed: 8, closed: 8,
+};
 const DOC_TYPES = [
   'death_certificate', 'death_notification', 'member_id', 'national_id', 'deceased_id',
   'relationship_proof', 'chiefs_letter', 'hospital_document', 'burial_permit',
@@ -71,10 +95,8 @@ const infoStyles = themedSheet((c: ThemeTokens) => StyleSheet.create({
 
 export default function BurialCaseDetailScreen() {
   const { t } = useI18n();
-  const { workspace } = useAuth();
   const { role, membershipId } = useWorkspace();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const workspaceId = workspace?._id || workspace?.id;
   const caseAction = useBurialCaseAction(String(id));
   const [flagToResolve, setFlagToResolve] = useState<any>(null);
   const [flagReason, setFlagReason] = useState('');
@@ -84,12 +106,7 @@ export default function BurialCaseDetailScreen() {
   const [docNotes, setDocNotes] = useState('');
   const [docBusy, setDocBusy] = useState(false);
 
-  const caseQuery = useQuery({
-    queryKey: ['burial-case', workspaceId, id],
-    enabled: Boolean(workspaceId && id),
-    queryFn: () => burialApi.getCase(String(id)),
-    staleTime: 30_000,
-  });
+  const caseQuery = useCase(String(id));
 
   const burialCase = caseQuery.data;
   const deceasedName =
@@ -99,12 +116,12 @@ export default function BurialCaseDetailScreen() {
     burialCase?.case_number ||
     t('caseFallback');
 
-  const statusColor = (() => {
+  const statusTone: ChipTone = (() => {
     const s = burialCase?.status;
-    if (['approved', 'approved_for_payment', 'payment_authorized', 'disbursed', 'confirmed', 'closed'].includes(s)) return colors.green;
-    if (['rejected', 'cancelled'].includes(s)) return colors.red;
-    if (CLOSED_STATUSES.includes(s)) return colors.muted;
-    return colors.orange;
+    if (['approved', 'approved_for_payment', 'payment_authorized', 'disbursed', 'confirmed', 'closed'].includes(s)) return 'green';
+    if (['rejected', 'cancelled'].includes(s)) return 'red';
+    if (CLOSED_STATUSES.includes(s)) return 'teal';
+    return 'amber';
   })();
 
   const benefit = num(burialCase?.benefit?.approved_amount ?? burialCase?.benefit?.calculated_amount ?? burialCase?.case_money?.approved_benefit);
@@ -115,9 +132,9 @@ export default function BurialCaseDetailScreen() {
   const eligibility = burialCase?.eligibility || {};
   const memberRefId = burialCase?.member?.membership_id?._id || burialCase?.member?.membership_id;
   const ownClaim = Boolean(membershipId && memberRefId && String(memberRefId) === String(membershipId));
-  const isTreasurer = role === 'treasurer';
-  const canVerifyClaim = isTreasurer && !ownClaim;
-  const canResolveFlags = ['chairperson', 'secretary'].includes(role) && !ownClaim;
+  const canVerifyClaim = canVerifyCaseDocument(role, ownClaim);
+  const canResolveFlags = canResolveFraudFlag(role, ownClaim);
+  const journeyIdx = JOURNEY_INDEX[burialCase?.status || ''];
 
   const runAction = (fn: () => Promise<unknown>, successMsg?: string) => {
     caseAction.mutate(fn, {
@@ -202,19 +219,29 @@ export default function BurialCaseDetailScreen() {
             {/* Summary */}
             <Card style={styles.summaryCard}>
               <View style={styles.summaryTop}>
-                <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                <View style={[styles.statusDot, { backgroundColor: CHIP_TONES[statusTone].fg }]} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.deceasedName}>{deceasedName}</Text>
                   <Text style={styles.caseMeta}>
                     {burialCase.case_number || t('caseLabel')} · {humanize(burialCase.case_type)}
                   </Text>
                 </View>
-                <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-                  <Text style={[styles.statusText, { color: statusColor }]}>
-                    {humanize(burialCase.status)}
-                  </Text>
-                </View>
+                <StatusPill label={humanize(burialCase.status)} tone={statusTone} />
               </View>
+              {journeyIdx !== undefined && journeyIdx >= 0 && (
+                <View style={styles.journeyRow}>
+                  {PAYOUT_JOURNEY.map((stage, i) => (
+                    <React.Fragment key={stage.key}>
+                      {i > 0 && <View style={[styles.journeyLink, { backgroundColor: i <= journeyIdx ? colors.green : colors.line }]} />}
+                      <View style={[styles.journeyPill, i === journeyIdx && styles.journeyPillActive, i < journeyIdx && styles.journeyPillDone]}>
+                        <Text style={[styles.journeyPillText, i === journeyIdx && styles.journeyPillTextActive, i < journeyIdx && styles.journeyPillTextDone]} numberOfLines={1}>
+                          {t(stage.key)}
+                        </Text>
+                      </View>
+                    </React.Fragment>
+                  ))}
+                </View>
+              )}
               <InfoRow label={t('reportedOn')} value={fmtDate(burialCase.reported_at)} />
               {burialCase.policy_version ? (
                 <InfoRow label={t('policyVersion')} value={`v${burialCase.policy_version}`} />
@@ -258,11 +285,7 @@ export default function BurialCaseDetailScreen() {
                 <Text style={styles.sectionTitle}>{t('eligibilitySection')}</Text>
                 <View style={styles.eligRow}>
                   <Text style={styles.eligLabel}>{t('eligibleLabel')}</Text>
-                  <View style={[styles.statusBadge, { backgroundColor: `${eligibility.is_eligible ? colors.green : colors.red}20` }]}>
-                    <Text style={[styles.statusText, { color: eligibility.is_eligible ? colors.green : colors.red }]}>
-                      {eligibility.is_eligible ? t('eligibleYes') : t('eligibleNo')}
-                    </Text>
-                  </View>
+                  <StatusPill label={eligibility.is_eligible ? t('eligibleYes') : t('eligibleNo')} tone={eligibility.is_eligible ? 'green' : 'red'} />
                 </View>
                 <InfoRow label={t('waitingPeriod')} value={eligibility.waiting_period_satisfied == null ? '—' : eligibility.waiting_period_satisfied ? t('yesWord') : t('noWord')} />
                 <InfoRow label={t('contributionStatusLabel')} value={humanize(eligibility.contribution_status)} />
@@ -297,7 +320,7 @@ export default function BurialCaseDetailScreen() {
             </Card>
 
             {/* Levy collection monitor */}
-            <LevyCollectionCard caseId={String(id)} enabled={Boolean(money.levy_plan_id || money.levy_expected)} />
+            <LevyCollectionCard caseId={String(id)} caseNumber={burialCase?.case_number} enabled={Boolean(money.levy_plan_id || money.levy_expected)} />
 
             {/* Payout */}
             {burialCase.payout?.status && burialCase.payout.status !== 'not_requested' && (
@@ -414,6 +437,7 @@ export default function BurialCaseDetailScreen() {
               burialCase={burialCase}
               caseId={String(id)}
               role={role}
+              membershipId={membershipId}
               ownClaim={ownClaim}
               busy={caseAction.isPending}
               runAction={runAction}
@@ -511,15 +535,17 @@ export default function BurialCaseDetailScreen() {
   );
 }
 
-const LEVY_STATUS_COLORS: Record<string, string> = {
-  paid: colors.green,
-  partially_paid: colors.orange,
-  overdue: colors.red,
-  pending: colors.muted,
+const LEVY_STATUS_TONES: Record<string, ChipTone> = {
+  paid: 'green',
+  partially_paid: 'amber',
+  overdue: 'red',
+  pending: 'teal',
 };
 
-function LevyCollectionCard({ caseId, enabled }: { caseId: string; enabled: boolean }) {
+function LevyCollectionCard({ caseId, caseNumber, enabled }: { caseId: string; caseNumber?: string; enabled: boolean }) {
   const { t } = useI18n();
+  const { activeWorkspace } = useWorkspace();
+  const [payRequest, setPayRequest] = useState<PaymentRequest | null>(null);
   const levyQuery = useCaseLevyCollection(caseId, enabled);
   const data = levyQuery.data;
   if (!enabled || levyQuery.isLoading) return null;
@@ -529,6 +555,11 @@ function LevyCollectionCard({ caseId, enabled }: { caseId: string; enabled: bool
   if (!data?.levy_plan_id && (!totals || totals.assessed === 0)) return null;
 
   const progress = Math.max(0, Math.min(100, Number(totals?.progress) || 0));
+  const workspaceId = activeWorkspace?._id || activeWorkspace?.id;
+  // The viewer's own unpaid levy share — members can settle it by STK push
+  // straight from the case, same obligation engine as regular contributions.
+  const myLevy = members.find((m) => m.is_self && Number(m.balance) > 0);
+  const canPayLevy = Boolean(myLevy && workspaceId && data?.levy_plan_id);
 
   return (
     <Card style={styles.section}>
@@ -552,7 +583,7 @@ function LevyCollectionCard({ caseId, enabled }: { caseId: string; enabled: bool
           {members.length > 0 && (
             <ScrollView style={styles.levyList} nestedScrollEnabled>
               {members.map((m) => {
-                const statusColor = LEVY_STATUS_COLORS[m.status] || colors.muted;
+                const statusTone = LEVY_STATUS_TONES[m.status] || 'teal';
                 return (
                   <View key={m.obligation_id} style={styles.levyRow}>
                     <View style={{ flex: 1 }}>
@@ -564,43 +595,54 @@ function LevyCollectionCard({ caseId, enabled }: { caseId: string; enabled: bool
                         {Number(m.balance) > 0 ? ` · ${formatKes(m.balance)} left` : ''}
                       </Text>
                     </View>
-                    <View style={[styles.statusBadge, { backgroundColor: `${statusColor}20` }]}>
-                      <Text style={[styles.statusText, { color: statusColor }]}>{humanize(m.status)}</Text>
-                    </View>
+                    <StatusPill label={humanize(m.status)} tone={statusTone} />
                   </View>
                 );
               })}
             </ScrollView>
           )}
+          {canPayLevy && myLevy && (
+            <Pressable
+              style={styles.payLevyBtn}
+              onPress={() => {
+                try { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
+                setPayRequest({
+                  product: 'contribution',
+                  title: caseNumber ? `${t('levyCollection')} — ${caseNumber}` : t('levyCollection'),
+                  workspaceId: String(workspaceId),
+                  ownerType: 'Chama',
+                  amount: Number(myLevy.balance),
+                  fixedAmount: true,
+                  obligationId: String(myLevy.obligation_id),
+                  planId: String(data!.levy_plan_id),
+                  accountReference: activeWorkspace?.name || undefined,
+                  transactionDescription: `Case levy${caseNumber ? ` for ${caseNumber}` : ''}`,
+                });
+              }}
+              accessibilityRole="button"
+            >
+              <Ionicons name="phone-portrait-outline" size={16} color={colors.white} />
+              <Text style={styles.payLevyText}>{t('payCaseLevy')} · {formatKes(Number(myLevy.balance))}</Text>
+            </Pressable>
+          )}
         </>
       ) : (
         <Text style={styles.emptyText}>{t('levyNoLevies')}</Text>
       )}
+      <PaymentSheet
+        request={payRequest}
+        onClose={() => setPayRequest(null)}
+        onDone={() => { setPayRequest(null); void levyQuery.refetch(); }}
+      />
     </Card>
   );
 }
-
-const TRANSITIONS: Record<string, string[]> = {
-  reported: ['documents_pending', 'under_review', 'cancelled'],
-  documents_pending: ['under_review', 'cancelled'],
-  under_review: ['verified', 'documentation_required', 'rejected', 'cancelled'],
-  documentation_required: ['under_review', 'cancelled'],
-  verified: ['eligibility_check', 'rejected'],
-  eligibility_check: ['rejected'],
-  benefit_calculated: ['committee_review', 'rejected'],
-  committee_review: ['rejected', 'appeal'],
-  approved: ['appeal'],
-  rejected: ['appeal'],
-  appeal: ['under_review', 'rejected'],
-};
-
-const OFFICIAL_ROLES = ['chairperson', 'treasurer', 'secretary'];
-const COMMITTEE_ROLES = [...OFFICIAL_ROLES, 'committee_member'];
 
 function OfficialActions({
   burialCase,
   caseId,
   role,
+  membershipId,
   ownClaim,
   busy,
   runAction,
@@ -608,6 +650,7 @@ function OfficialActions({
   burialCase: any;
   caseId: string;
   role: string;
+  membershipId?: string;
   ownClaim: boolean;
   busy: boolean;
   runAction: (fn: () => Promise<unknown>, successMsg?: string) => void;
@@ -620,28 +663,22 @@ function OfficialActions({
   const [homeVisitNotes, setHomeVisitNotes] = useState('');
 
   const status = burialCase?.status;
-  const isCommittee = COMMITTEE_ROLES.includes(role);
-  const isOfficer = OFFICIAL_ROLES.includes(role);
-  const isTreasurer = role === 'treasurer';
-  const canPayout = ['treasurer', 'chairperson'].includes(role) && !ownClaim;
-  const canHomeVisit = ['chairperson', 'secretary'].includes(role) && !ownClaim;
+  const canHomeVisit = canRecordHomeVisit(role, ownClaim);
+  const canPayoutRequest = canRequestPayout(role, ownClaim, status);
 
-  const nextStatuses = (TRANSITIONS[status] || []).filter((target) => {
-    if (target === 'verified' && (!isTreasurer || ownClaim)) return false;
-    if (['verified', 'rejected'].includes(target) && !isOfficer) return false;
-    return isCommittee;
-  });
+  const nextStatuses = nextCaseStatuses(status).filter((target) => canTransitionStatus(role, status, target));
 
-  const canCalculate = ['verified', 'eligibility_check'].includes(status) && ['treasurer', 'chairperson'].includes(role);
-  const canVote = status === 'committee_review' && isCommittee && !ownClaim;
+  const canCalculate = canCalculateBenefit(role, status);
+  const canVote = canVoteOnCase(role, ownClaim, status);
   const votes: any[] = burialCase?.committee_review?.votes || [];
   const yesVotes = votes.filter((v) => v.vote === 'yes').length;
   const noVotes = votes.filter((v) => v.vote === 'no').length;
   const abstainVotes = votes.filter((v) => v.vote === 'abstain').length;
   const payout = burialCase?.payout || {};
-  const showPayout = status === 'approved' && canPayout;
+  const showPayout = canPayoutRequest;
+  const canSubmitPayout = payout.status === 'awaiting_approval' && canDisbursePayout(role, ownClaim, membershipId, burialCase?.payout?.approvals);
 
-  const hasAny = isCommittee && (nextStatuses.length > 0 || canCalculate || canVote || canHomeVisit || showPayout);
+  const hasAny = nextStatuses.length > 0 || canCalculate || canVote || canHomeVisit || showPayout || canSubmitPayout;
   if (!hasAny) return null;
 
   const submitStatus = () => {
@@ -751,14 +788,16 @@ function OfficialActions({
             ) : payout.status === 'awaiting_approval' ? (
               <>
                 <Text style={styles.payoutHint}>{t('payoutAwaitingHint')}</Text>
-                <Pressable
-                  style={styles.actionBtn}
-                  disabled={busy}
-                  onPress={() => runAction(() => burialApi.disburseBenefit(caseId), t('payoutSubmitted'))}
-                >
-                  <Ionicons name="send-outline" size={16} color={colors.green} />
-                  <Text style={styles.actionBtnText}>{t('submitPayout')}</Text>
-                </Pressable>
+                {canSubmitPayout && (
+                  <Pressable
+                    style={styles.actionBtn}
+                    disabled={busy}
+                    onPress={() => runAction(() => burialApi.disburseBenefit(caseId), t('payoutSubmitted'))}
+                  >
+                    <Ionicons name="send-outline" size={16} color={colors.green} />
+                    <Text style={styles.actionBtnText}>{t('submitPayout')}</Text>
+                  </Pressable>
+                )}
               </>
             ) : null}
           </View>
@@ -844,10 +883,16 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   summaryCard: { gap: 4 },
   summaryTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 8 },
   statusDot: { width: 10, height: 10, borderRadius: 5, marginTop: 6 },
+  journeyRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 10 },
+  journeyLink: { width: 10, height: 1, borderRadius: 1 },
+  journeyPill: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.surfaceAlt },
+  journeyPillActive: { backgroundColor: colors.green },
+  journeyPillDone: { backgroundColor: `${colors.green}1A` },
+  journeyPillText: { fontSize: 9, fontWeight: '700', color: colors.muted },
+  journeyPillTextActive: { color: colors.white },
+  journeyPillTextDone: { color: colors.green },
   deceasedName: { fontSize: 17, fontWeight: '800', color: c.ink },
   caseMeta: { fontSize: 12, color: c.muted, marginTop: 2 },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 100 },
-  statusText: { fontSize: 11, fontWeight: '800', textTransform: 'capitalize' },
   section: { gap: 2 },
   sectionTitle: { fontSize: 14, fontWeight: '800', color: c.ink, marginBottom: 6 },
   subLabel: { fontSize: 12, fontWeight: '700', color: c.muted, marginTop: 8, marginBottom: 2 },
@@ -869,6 +914,17 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   },
   levyName: { fontSize: 13, fontWeight: '700', color: c.ink },
   levyMeta: { fontSize: 11, color: c.muted, marginTop: 1 },
+  payLevyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: c.green,
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginTop: 10,
+  },
+  payLevyText: { color: colors.white, fontSize: 14, fontWeight: '800' },
   docRow: {
     flexDirection: 'row',
     alignItems: 'center',

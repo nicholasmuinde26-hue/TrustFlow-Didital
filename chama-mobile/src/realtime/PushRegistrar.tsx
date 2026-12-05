@@ -59,6 +59,19 @@ export default function PushRegistrar() {
     if (!Notifications) return;
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = (response?.notification?.request?.content?.data || {}) as Record<string, any>;
+      const actionId = String((response as any)?.actionIdentifier || '');
+
+      // Action-button taps route straight to the task, not the inbox.
+      if (actionId === 'pay-now') {
+        try { router.push('/contribute' as any); } catch { /* navigator may not be ready */ }
+        return;
+      }
+      if (actionId === 'review') {
+        try { router.push('/leadership/approvals' as any); } catch { /* navigator may not be ready */ }
+        return;
+      }
+      // 'later' and default taps fall through to the inbox.
+
       const targetWorkspaceId = data?.workspaceId ? String(data.workspaceId) : null;
 
       const { workspace: current, workspaces: list, selectWorkspace: select } = stateRef.current;
