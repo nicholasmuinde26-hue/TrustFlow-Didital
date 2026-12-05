@@ -1,0 +1,63 @@
+# Render Blueprint — serves the API plus all three web apps on ONE domain.
+#
+#   /                 → frontend/chama-manager-frontend (VeriCircle app)
+#   /retail|/rentals|/services|/food|/stores/*|/track|/marketplace/*|/businesses/*
+#                    → marketplace-web
+#   /giving/*         → giving-web
+#   /api/v1/*         → Express API
+#
+# IMPORTANT: rootDir must stay at the repo root — backend/src/app.js resolves
+# the frontend dist folders relative to it (webRoot = repo root).
+#
+# NOTE: Blueprints create NEW services. If trustflow-didital already exists as a
+# manually-created service, either delete it and re-create via this blueprint
+# (you'll re-enter env vars), or keep it and just update its Build Command in
+# the dashboard to match buildCommand below — the yaml then serves as docs.
+
+services:
+  - type: web
+    name: trustflow-didital
+    runtime: node
+    plan: free
+    # Repo root — do NOT set this to "backend" or the SPA static mounts break.
+    rootDir: ""
+    # Single line — Render's dashboard field flattens newlines on paste.
+    buildCommand: cd frontend/chama-manager-frontend && npm ci && npm run build && cd ../../marketplace-web && npm ci && npm run build && cd ../giving-web && npm ci && npm run build && cd ../backend && npm ci
+    startCommand: node backend/src/server.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      # --- required secrets (fill in Render dashboard) ---
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      # --- CORS: allow the Vercel frontend + this service's own domain ---
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://trust-flow-didital.vercel.app,https://trustflow-didital.onrender.com
+      - key: MARKETPLACE_ALLOWED_ORIGINS
+        value: https://trustflow-didital.onrender.com
+      - key: GIVING_ALLOWED_ORIGINS
+        value: https://trustflow-didital.onrender.com
+      # Public URL used in emails/links
+      - key: PUBLIC_API_URL
+        value: https://trustflow-didital.onrender.com
+      - key: APP_URL
+        value: https://trust-flow-didital.onrender.com
+      # --- frontend build-time vars (baked into the SPA by vite) ---
+      # Same-origin API + marketplace/giving links on the shared domain.
+      - key: VITE_API_URL
+        value: /api/v1
+      - key: VITE_MARKETPLACE_URL
+        value: https://trustflow-didital.onrender.com
+      - key: VITE_GIVING_URL
+        value: https://trustflow-didital.onrender.com/giving
+      - key: VITE_CHAMAMANAGER_URL
+        value: https://trustflow-didital.onrender.com
+      # --- add the rest of your secrets from the existing service's env ---
+      # MPESA_*, M_PESA_*, AT_*, SMTP_*/RESEND_*, SUPER_ADMIN_*, etc.
