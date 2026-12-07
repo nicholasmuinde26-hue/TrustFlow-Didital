@@ -47,28 +47,29 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-sharing",
-      "expo-web-browser",
-      [
-        "expo-widgets",
-        {
-          "enableAndroid": true,
-          "widgets": [
-            {
-              "name": "NextDueWidget",
-              "displayName": "Next due",
-              "description": "Your next contribution due amount and date",
-              "ios": null,
-              "android": {
-                "minWidth": 250,
-                "minHeight": 110,
-                "targetCellWidth": 4,
-                "targetCellHeight": 2,
-                "initialLayout": "./src/widgets/NextDueWidget.tsx"
-              }
-            }
-          ]
-        }
-      ]
+      "expo-web-browser"
+      // Temporarily disabled expo-widgets due to SDK 58 build bug
+      // [
+      //   "expo-widgets",
+      //   {
+      //     "enableAndroid": true,
+      //     "widgets": [
+      //       {
+      //         "name": "NextDueWidget",
+      //         "displayName": "Next due",
+      //         "description": "Your next contribution due amount and date",
+      //         "ios": null,
+      //         "android": {
+      //           "minWidth": 250,
+      //           "minHeight": 110,
+      //           "targetCellWidth": 4,
+      //           "targetCellHeight": 2,
+      //           "initialLayout": "./src/widgets/NextDueWidget.tsx"
+      //         }
+      //       }
+      //     ]
+      //   }
+      // ]
     ],
     "experiments": {
       "typedRoutes": true
