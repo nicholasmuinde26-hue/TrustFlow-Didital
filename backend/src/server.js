@@ -24,6 +24,7 @@ import { startPersonalRemindersJob } from "./jobs/personalReminders.job.js";
 import { startPersonalTrustScoreJob } from "./jobs/personalTrustScore.job.js";
 import { startBurialCoverageSweepJob } from "./jobs/burialCoverageSweep.job.js";
 import { startBurialArrearsRemindersJob } from "./jobs/burialArrearsReminders.job.js";
+import { startExternalLoanRecoveryJob } from "./jobs/externalLoanRecovery.job.js";
 import { ensureDefaultPlans } from "./modules/billing/index.js";
 import { startFinanceEngine, registerMemberWalletPaymentListeners } from "./modules/finance/index.js";
 
@@ -182,6 +183,7 @@ async function startServer() {
         console.log(` Burial Coverage Sweep Job: Started [daily]`);
 
         startBurialArrearsRemindersJob();
+        startExternalLoanRecoveryJob();
         console.log(` Burial Arrears Reminders Job: Started [daily]`);
 
         // ============================================================

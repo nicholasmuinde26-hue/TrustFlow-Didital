@@ -42,6 +42,7 @@ import {
   parseMonthKey,
 } from '../../models/Calendarperiods.js';
 import { syncLinkedFine } from './contributionObligation.service.js';
+import { applyContributionSurplusOffset } from '../externalLoans/memberDisbursement.service.js';
 import {
   applyCarryForward,
   ensureObligationForPeriod,
@@ -369,6 +370,20 @@ export const applyContributionPayment = async ({ paymentId, session = null, now 
         session,
       });
 
+      // A member's required contribution obligations are allocated first.
+      // Only surplus that would otherwise become a contribution advance may
+      // be applied to a loan, and only under that member's explicit consent.
+      const offset = await applyContributionSurplusOffset({
+        chamaId, membershipId, surplusAmount: num(result.remaining),
+        contributionPaymentId: payment._id,
+        userId: payment.recorded_by || payment.created_by || null,
+        session, now,
+      });
+      if (offset.applied > 0) {
+        result.remaining = result.remaining.minus(D(offset.applied));
+        progressed = true;
+      }
+
       // 1) Months that can be settled directly (specific month, or arrears then current).
       for (const line of result.applied) {
         const ob = line.obligation;
@@ -463,10 +478,11 @@ export const applyContributionPayment = async ({ paymentId, session = null, now 
       const anchorId = result.applied[0]?.obligation?._id || result.anchor.obligation?._id || null;
       const $set = {
         'metadata.allocations': allocations,
+        'metadata.external_loan_offset': offset.applied > 0 ? { amount: offset.applied, applied_at: now, source: 'contribution_surplus' } : null,
         'metadata.allocation_summary': {
           mode: result.mode,
           total: num(result.total),
-          applied_to_months: num(result.total.minus(result.remaining)),
+          applied_to_months: num(result.total.minus(result.remaining).minus(D(offset.applied))),
           carried_forward: num(carried),
           unallocated: num(unallocated),
         },

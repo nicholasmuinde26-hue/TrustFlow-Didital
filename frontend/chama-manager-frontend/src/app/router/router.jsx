@@ -109,6 +109,7 @@ import AdminSupportPage from "@/modules/admin/pages/AdminSupportPage";
 import AdminSupportChamaPage from "@/modules/admin/pages/AdminSupportChamaPage";
 import AdminSupportUserPage from "@/modules/admin/pages/AdminSupportUserPage";
 import AdminSupportCasePage from "@/modules/admin/pages/AdminSupportCasePage";
+import AdminExternalLoansPage from "@/modules/admin/pages/AdminExternalLoansPage";
 import BillingPage from "@/modules/billing/pages/BillingPage";
 
 // ======================================================
@@ -136,6 +137,7 @@ import NotificationPreferencesPage from "@/modules/notifications/pages/Notificat
 // ======================================================
 
 import LoansPage from "@/modules/loans/pages/LoansPage";
+import ExternalFundingPage from "@/modules/loans/pages/ExternalFundingPage";
 import WithdrawalsPage from "@/modules/withdrawal/pages/WithdrawalsPage";
 import ReportsPage from "@/modules/chama/pages/ReportsPage";
 import TrustTimelinePage from "@/modules/audit/pages/TrustTimelinePage";
@@ -395,6 +397,10 @@ const router = createBrowserRouter([
                 element: <AdminCompliancePage />,
               },
               {
+                path: "external-loans",
+                element: <AdminExternalLoansPage />,
+              },
+              {
                 path: "sub-admins",
                 element: <AdminSubAdminsPage />,
               },
@@ -617,6 +623,14 @@ const router = createBrowserRouter([
                 element: (
                   <RequireModule module="loans">
                     <LoansPage />
+                  </RequireModule>
+                ),
+              },
+              {
+                path: "external-funding",
+                element: (
+                  <RequireModule module="loans">
+                    <ExternalFundingPage />
                   </RequireModule>
                 ),
               },

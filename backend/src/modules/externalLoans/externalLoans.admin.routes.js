@@ -1,0 +1,20 @@
+import express from 'express';
+import { protect } from '../../middleware/auth.middleware.js';
+import { requireAdmin, requireAdminPermission } from '../../middleware/admin.middleware.js';
+import * as controller from './externalLoans.controller.js';
+
+const router = express.Router();
+router.use(protect, requireAdmin, requireAdminPermission('finance'));
+router.get('/catalog', controller.listManageableCatalog);
+router.put('/catalog/:listingId', controller.configureCatalogListing);
+router.get('/reports/portfolio', controller.getPortfolioReport);
+router.get('/reports/aging', controller.getAgingReport);
+router.get('/item-registry', controller.listAdminItemRegistry);
+router.get('/:requestId/reconciliation', controller.getAllocationReconciliation);
+router.get('/', controller.listQueue);
+router.post('/:requestId/assessment', controller.assessChamaRisk);
+router.get('/:requestId/assessments', controller.getRequestAssessments);
+router.get('/:requestId', controller.getForAdmin);
+router.post('/:requestId/disbursement', controller.recordDisbursement);
+router.post('/:requestId/:decision', controller.decideRequest);
+export default router;

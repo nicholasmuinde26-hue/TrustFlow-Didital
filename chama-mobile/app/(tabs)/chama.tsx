@@ -23,7 +23,7 @@ import { useWorkspaceDashboard } from '../../src/features/members/useWorkspaceDa
 import GroupSnapshotCard from '../../src/features/members/components/GroupSnapshotCard';
 import TrustAuditSection from '../../src/features/audit/components/TrustAuditSection';
 import WorkspaceSwitcherSheet from '../../src/components/WorkspaceSwitcherSheet';
-import ContinueOnWebCard from '../../src/components/ContinueOnWebCard';
+import BusinessHubScreen from '../../src/components/BusinessHubScreen';
 import AreaIcon from '../../src/components/AreaIcon';
 import EmptyState from '../../src/components/EmptyState';
 import { colors, Screen, themedSheet } from '../../src/components/ui';
@@ -404,24 +404,6 @@ const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  dashboardCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    backgroundColor: '#0f766e',
-    padding: 18,
-    borderRadius: 22,
-  },
-  dashboardTitle: {
-    color: '#ffffff',
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  dashboardSub: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
-    marginTop: 2,
-  },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -634,141 +616,9 @@ function ContributionGroupScreen() {
   );
 }
 
-// ── Business shell ──────────────────────────────────────────────────────
-// Mirrors the web business workspace: trading dashboard plus sales,
-// expenses, inventory, kitchen tickets, rentals and staff. Marketplace
-// publishing lives on the inventory screen; deeper settings stay web-only
-// (ContinueOnWebCard on the dashboard points there).
-const BUSINESS_NAV_GROUPS: { titleKey: I18nKey; keys: string[] }[] = [
-  { titleKey: 'grpMoney', keys: ['biz-pos', 'biz-sales', 'biz-expenses'] },
-  { titleKey: 'grpServices', keys: ['biz-inventory', 'biz-kitchen', 'biz-rentals'] },
-  { titleKey: 'grpCommunity', keys: ['biz-customers', 'biz-suppliers', 'biz-staff'] },
-];
-
-const BUSINESS_SUBTITLE_KEYS: Record<string, I18nKey> = {
-  'biz-dashboard': 'bizDashboardSub',
-  'biz-pos': 'bizPosSub',
-  'biz-sales': 'bizSalesSub',
-  'biz-expenses': 'bizExpensesSub',
-  'biz-inventory': 'bizInventorySub',
-  'biz-kitchen': 'bizKitchenSub',
-  'biz-rentals': 'bizRentalsSub',
-  'biz-staff': 'bizStaffSub',
-  'biz-customers': 'bizCustomersSub',
-  'biz-suppliers': 'bizSuppliersSub',
-};
-
-function BusinessScreen() {
-  const { t } = useI18n();
-  const { all } = useMobileNav();
-  const { activeWorkspace } = useWorkspace();
-
-  const items = all.filter((i) => i.shell === 'business');
-  const dashboardItem = items.find((i) => i.key === 'biz-dashboard');
-
-  const groups = BUSINESS_NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.keys
-      .map((key) => items.find((i) => i.key === key))
-      .filter((item): item is ResolvedNavItem => Boolean(item)),
-  })).filter((group) => group.items.length > 0);
-
-  const onPress = (item: ResolvedNavItem) => {
-    switch (item.key) {
-      case 'biz-dashboard':
-        router.push('/business/dashboard' as any);
-        break;
-      case 'biz-pos':
-        router.push('/business/pos' as any);
-        break;
-      case 'biz-sales':
-        router.push('/business/sales' as any);
-        break;
-      case 'biz-expenses':
-        router.push('/business/expenses' as any);
-        break;
-      case 'biz-inventory':
-        router.push('/business/inventory' as any);
-        break;
-      case 'biz-customers':
-        router.push('/business/customers' as any);
-        break;
-      case 'biz-suppliers':
-        router.push('/business/suppliers' as any);
-        break;
-      case 'biz-kitchen':
-        router.push('/business/kitchen' as any);
-        break;
-      case 'biz-rentals':
-        router.push('/business/rentals' as any);
-        break;
-      case 'biz-staff':
-        router.push('/business/staff' as any);
-        break;
-      default:
-        break;
-    }
-  };
-
-  return (
-    <Screen padBottom={false}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.groupTitle}>{activeWorkspace?.name || t('bizWorkspaceFallback')}</Text>
-        <Text style={styles.groupSubtitle}>{t('bizSubtitle')}</Text>
-
-        {dashboardItem && (
-          <Pressable
-            style={({ pressed }) => [styles.dashboardCard, pressed && styles.rowPressed]}
-            onPress={() => onPress(dashboardItem)}
-            accessibilityRole="button"
-          >
-            <AreaIcon name={dashboardItem.icon} color="#ffffff" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.dashboardTitle}>{dashboardItem.label}</Text>
-              <Text style={styles.dashboardSub}>{t(BUSINESS_SUBTITLE_KEYS[dashboardItem.key] || 'bizDashboardSub')}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.8)" />
-          </Pressable>
-        )}
-
-        {groups.map((group) => (
-          <View key={group.titleKey} style={styles.groupSection}>
-            <Text style={styles.sectionLabel}>{t(group.titleKey)}</Text>
-            <View style={styles.listCard}>
-              {group.items.map((item, index) => (
-                <React.Fragment key={item.key}>
-                  {index > 0 && <View style={styles.divider} />}
-                  <Pressable
-                    style={({ pressed }) => [styles.navRow, pressed && styles.rowPressed]}
-                    onPress={() => onPress(item)}
-                    accessibilityRole="button"
-                  >
-                    <AreaIcon name={item.icon} color={item.areaColor} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.rowTitle}>{item.label}</Text>
-                      <Text style={styles.rowSubtitle}>{t(BUSINESS_SUBTITLE_KEYS[item.key] || 'bizSalesSub')}</Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-                  </Pressable>
-                </React.Fragment>
-              ))}
-            </View>
-          </View>
-        ))}
-
-        <ContinueOnWebCard
-          title={t('bizWebToolsTitle')}
-          description={t('bizWebToolsDesc')}
-          url={`https://app.chamamanager.co.ke/workspace/${activeWorkspace?._id || activeWorkspace?.id}/business`}
-        />
-      </ScrollView>
-    </Screen>
-  );
-}
-
 export default function ChamaScreen() {
   const { type } = useWorkspace();
   if (type === 'contribution-group') return <ContributionGroupScreen />;
-  if (type === 'business') return <BusinessScreen />;
+  if (type === 'business') return <BusinessHubScreen />;
   return <ChamaScreenInner />;
 }

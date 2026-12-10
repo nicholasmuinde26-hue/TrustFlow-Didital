@@ -68,6 +68,13 @@ const marketplaceListingSchema = new mongoose.Schema(
       min: 0,
       index: true,
     },
+    // Only visible inside the VeriCircle external-funding catalog. Keep
+    // wholesale costs and loan inventory out of public marketplace queries.
+    eligibleForExternalLoan: { type: Boolean, default: false, index: true, select: false },
+    wholesalePrice: { type: Number, min: 0, default: null, select: false },
+    markupPercent: { type: Number, min: 0, max: 1000, default: null, select: false },
+    stockForExternalLoans: { type: Number, min: 0, default: 0, select: false },
+    riskCategory: { type: String, enum: ['low', 'medium', 'high'], default: 'medium', select: false },
     compare_price: {
       type: Number,
       min: 0,

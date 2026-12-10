@@ -1435,6 +1435,7 @@ export const ROLE_NOTIFICATION_RULES = {
 // every role listed in `roles` can receive them without editing each role list.
 
 const ADDITIONAL_TYPES = [
+  { type: 'EXTERNAL_LOAN_ITEM_INSPECTION_DUE', route: 'loans', category: NOTIFICATION_CATEGORIES.ALERT, icon: '📦', title: 'External loan item inspection overdue', priority: 'high', requiresAction: true, defaultChannels: ['in-app', 'push'], roles: ['member', 'treasurer', 'chairperson'] },
   { type: 'MEETING_CANCELLED', route: 'meetings', category: NOTIFICATION_CATEGORIES.GOVERNANCE, icon: '🚫', title: 'Meeting cancelled', priority: 'high', requiresAction: false, defaultChannels: ['in-app','toast'], roles: 'all' },
   { type: 'POLL_PUBLISHED', route: 'polls', category: NOTIFICATION_CATEGORIES.GOVERNANCE, icon: '🗳️', title: 'New poll open for voting', priority: 'normal', requiresAction: true, defaultChannels: ['in-app','toast'], roles: 'all' },
   { type: 'POLL_CLOSED', route: 'polls', category: NOTIFICATION_CATEGORIES.GOVERNANCE, icon: '📊', title: 'Poll closed - results available', priority: 'normal', requiresAction: false, defaultChannels: ['in-app'], roles: 'all' },

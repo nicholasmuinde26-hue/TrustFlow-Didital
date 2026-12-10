@@ -144,8 +144,12 @@ export default function LeadershipHomeScreen() {
       route: '/leadership/treasury', financeOnly: true, group: 'money',
     },
     {
-      key: 'loans', titleKey: 'loanBook', icon: 'cash-outline',
+      key: 'loans', titleKey: 'memberLoanBook', icon: 'cash-outline',
       route: '/leadership/loans', financeOnly: true, group: 'money',
+    },
+    {
+      key: 'externalFunding', titleKey: 'externalFundingTitle', subKey: 'externalFundingDeskSub', icon: 'business-outline',
+      route: '/external-loans', financeOnly: true, onlyRoles: ['treasurer', 'chairperson'], group: 'money',
     },
     {
       key: 'members', titleKey: 'memberDirectory', icon: 'people-outline',

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'expo-router';
 import {
   Pressable,
   RefreshControl,
@@ -144,6 +145,16 @@ export default function LoansScreen() {
           <Card><LoadingSkeleton width="100%" height={160} /></Card>
         ) : (
           <>
+            <Link href="/external-loans" asChild>
+              <Pressable accessibilityRole="button" style={styles.externalFundingCard}>
+                <View style={styles.applyIcon}><Ionicons name="cube-outline" size={21} color={colors.green} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.applyTitle}>{t('externalLoansTitle')}</Text>
+                  <Text style={styles.applySub}>{t('externalLoansSubtitle')}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              </Pressable>
+            </Link>
             {/* Summary */}
             {activeLoans.length > 0 && (
               <View style={styles.summaryHero}>
@@ -451,6 +462,11 @@ export default function LoansScreen() {
 
 const styles = themedSheet((c: ThemeTokens) => StyleSheet.create({
   content: { gap: 16, paddingBottom: 36 },
+  externalFundingCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    backgroundColor: c.white, borderRadius: 20, borderWidth: 1,
+    borderColor: c.line, padding: 14,
+  },
   summaryHero: {
     backgroundColor: '#0A3F22', borderRadius: 20, padding: 18,
     shadowColor: '#0A3F22', shadowOpacity: 0.18, shadowRadius: 14,

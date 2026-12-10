@@ -30,7 +30,7 @@ import {
   Archive,
 } from "lucide-react";
 
-import { canViewFullBooks, canManageBurialChamaSetup } from '../permissions/Permissions.js';
+import { canViewFullBooks, canManageBurialChamaSetup, isLoanOfficial } from '../permissions/Permissions.js';
 import { hasModule } from './workspaceModules.js';
 import { announcementsRegistration } from "@/modules/announcements/index.js";
 import { chatRegistration } from "@/modules/chat/index.js";
@@ -104,6 +104,7 @@ export const CHAMA_NAV_ITEMS = [
   // The Leadership Desk is deliberately not listed: it is the pinned "Desk"
   // button in the sidebar rail (see getLeadershipDeskItem).
   { module: "loans", section: by("ops", "ops"), title: by("Loans", "Emergency Loans"), icon: HandCoins, to: "loans" },
+  { module: "loans", section: by("ops", "ops"), title: "External Funding", icon: HandCoins, to: "external-funding" },
   // These optional modules are available to either Chama shell when enabled.
   // Their pages and module guards already support both standard and burial
   // Chamas; restricting the nav entries to the burial shell made enabled
@@ -177,6 +178,7 @@ const ROLE_CHECKS = {
   burialSetup: (role, type) => canManageBurialChamaSetup(role, type),
   // Only the treasurer records contributions in a chama-backed workspace.
   treasurerOnly: (role) => role === "treasurer",
+  loanOfficial: (role, type) => isLoanOfficial(role, type === "burial-chama" ? "chama" : type),
   // Plan and billing: the treasurer pays, the chairperson can renew or change plan.
   billing: (role) => ["treasurer", "chairperson"].includes(String(role || "").toLowerCase().replaceAll(" ", "_")),
 };

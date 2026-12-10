@@ -21,7 +21,8 @@ const TAB_KEYS: Record<string, string> = {
 
 const TAB_ROUTES = ['index', 'money', 'business', 'chama', 'chat', 'me'] as const;
 
-const ALL_TABS = ['home', 'money', 'business', 'chama', 'inbox', 'me'];
+const DEFAULT_BUSINESS_TABS = ['home', 'money', 'business', 'me'];
+const DEFAULT_CHAMA_TABS = ['home', 'money', 'chama', 'inbox', 'me'];
 
 export default function TabsLayout() {
   const router = useRouter();
@@ -35,11 +36,12 @@ export default function TabsLayout() {
   useAppColors();
 
   // The backend decides which tabs a workspace gets (business workspaces
-  // have no chama hub or inbox). Fall back to the full bar while
-  // capabilities load or if the field is absent.
+  // show Home, Money, Business, Me and hide Chama/Inbox). Fall back to
+  // the workspace-type defaults while capabilities load or if absent.
+  const fallbackTabs = type === 'business' ? DEFAULT_BUSINESS_TABS : DEFAULT_CHAMA_TABS;
   const visibleTabs = capabilities?.navigation?.visibleTabs?.length
     ? capabilities.navigation.visibleTabs
-    : ALL_TABS;
+    : fallbackTabs;
   const isVisible = (routeName: string) => visibleTabs.includes(TAB_KEYS[routeName]);
   const visibleRoutes = TAB_ROUTES.filter(isVisible);
 

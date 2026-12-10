@@ -152,7 +152,7 @@ export default function LeadershipLoansScreen() {
 
   return (
     <DeskScreen
-      title={t('loanBook')}
+      title={t('memberLoanBook')}
       subtitle={t('loanBookSub')}
       refreshing={refreshing}
       onRefresh={refetch}

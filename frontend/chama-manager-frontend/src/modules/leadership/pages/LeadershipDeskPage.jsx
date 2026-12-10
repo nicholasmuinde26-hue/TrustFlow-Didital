@@ -47,6 +47,7 @@ import AssetReviewsTab from "../tabs/AssetReviewsTab";
 import ContributionsOversightTab from "../tabs/ContributionsOversightTab";
 import MemberExitRequestsTab from "../tabs/MemberExitRequestsTab";
 import FinesManagementTab from "../tabs/FinesManagementTab";
+import ExternalFundingPage from "@/modules/loans/pages/ExternalFundingPage";
 
 // ========================================
 // LEADERSHIP DESK
@@ -78,7 +79,8 @@ const TABS = [
   { id: "members", label: "Members & Officials", icon: UsersRound, purpose: "Approve people who want to join, add members, and assign officials.", keywords: "join requests invite roles chairperson secretary" },
   { id: "exits", label: "Exit Requests", icon: LogOut, purpose: "Members asking to leave, and what they are owed.", keywords: "leave withdraw resign refund" },
   { id: "meetings", label: "Meetings & Polls", icon: CalendarCheck, anyModule: ["meetings", "polls"], purpose: "Start a live meeting or put a decision to a vote.", keywords: "vote check-in attendance" },
-  { id: "loans", label: "Loans", icon: HandCoins, module: "loans", purpose: "Review, approve and pay out member loans.", keywords: "disburse borrow repayment guarantor" },
+  { id: "loans", label: "Member Loans", icon: HandCoins, module: "loans", purpose: "Review, approve and pay out loans issued to chama members.", keywords: "internal member loan disburse borrow repayment guarantor" },
+  { id: "external-funding", label: "VeriCircle Funding", icon: Landmark, module: "loans", purpose: "Apply for and manage cash or item loans from VeriCircle.", keywords: "external funding VeriCircle marketplace items application" },
   { id: "treasury", label: "Treasury Oversight", icon: Landmark, purpose: "Goals, KYC checks, bank accounts, share-outs and withdrawals.", keywords: "money kyc bank shareout goals withdrawals" },
   { id: "fines", label: "Fines", icon: HandCoins, purpose: "Issue and follow up on member fines for late payments or missed meetings.", keywords: "penalty late attendance absence" },
   { id: "contributions", label: "Contributions Oversight", icon: CalendarCheck, module: "contributions", purpose: "Contribution years, plans and payment schedules.", keywords: "savings plan year schedule" },
@@ -96,7 +98,7 @@ const TABS = [
 const TAB_GROUPS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, accent: "emerald", tabs: ["overview"] },
   { id: "people", label: "People", icon: UsersRound, accent: "sky", tabs: ["members", "exits"] },
-  { id: "finance", label: "Money", icon: HandCoins, accent: "amber", tabs: ["treasury", "fines", "contributions", "loans"] },
+  { id: "finance", label: "Money", icon: HandCoins, accent: "amber", tabs: ["treasury", "fines", "contributions", "loans", "external-funding"] },
   { id: "operations", label: "Operations", icon: Workflow, accent: "violet", tabs: ["meetings", "businesses", "asset-reviews", "burial-cases", "burial-households"] },
   { id: "settings", label: "Settings", icon: Settings2, accent: "slate", tabs: ["governance", "burial-config", "danger"] },
 ];
@@ -207,6 +209,7 @@ function LeadershipDeskContent({ workspaceId }) {
         if (tab.id === "asset-reviews") return canReviewAssets;
         if (tab.id === "exits") return isTreasurer || isChairperson;
         if (tab.id === "fines") return isTreasurer || isChairperson;
+        if (tab.id === "external-funding") return isTreasurer || isChairperson;
         if (tab.id === "burial-config") return isBurialChama;
         if (tab.id === "burial-cases") return isBurialChama && ["chairperson", "treasurer", "secretary", "committee_member"].includes(role);
         if (tab.id === "burial-households") return isBurialChama && ["chairperson", "treasurer", "secretary"].includes(role);
@@ -451,6 +454,7 @@ function LeadershipDeskContent({ workspaceId }) {
                   )}
                   {activeTab === "meetings" && <MeetingsPollsTab {...shared} />}
                   {activeTab === "loans" && <LoansTab {...shared} />}
+                  {activeTab === "external-funding" && (isTreasurer || isChairperson) && <ExternalFundingPage embedded />}
                   {activeTab === "treasury" && <TreasuryOversightTab {...shared} />}
                   {activeTab === "fines" && (isTreasurer || isChairperson) && <FinesManagementTab {...shared} />}
                   {activeTab === "contributions" && <ContributionsOversightTab {...shared} chamaId={workspaceId} />}

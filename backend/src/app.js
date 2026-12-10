@@ -19,6 +19,7 @@ import { authRoutes } from "./modules/auth/index.js";
 
 // Admin & Workspace Requests
 import { adminRoutes } from "./modules/admin/index.js";
+import externalLoanAdminRoutes from "./modules/externalLoans/externalLoans.admin.routes.js";
 import { securityRoutes } from "./modules/security/index.js";
 import { workspaceRequestRoutes } from "./modules/workspaces/index.js";
 
@@ -87,6 +88,7 @@ import { businessRoutes } from "./modules/business/index.js";
 import { productRoutes } from "./modules/business/index.js";
 import { cartRoutes } from "./modules/business/index.js";
 import { loanRoutes } from "./modules/loans/index.js";
+import externalLoanRoutes from "./modules/externalLoans/externalLoans.routes.js";
 import { marketplaceRoutes } from "./modules/marketplace/index.js";
 import { marketplaceAdminRoutes } from "./modules/marketplace/index.js";
 import { marketplaceMerchantRoutes } from "./modules/marketplace/index.js";
@@ -283,6 +285,7 @@ app.use(
     "/api/v1/admin",
     adminRoutes
 );
+app.use("/api/v1/admin/external-loans", externalLoanAdminRoutes);
 
 // TrustOS security intelligence: telemetry is evaluated continuously;
 // the Security Admin consumes the explanations and controlled responses.
@@ -403,6 +406,7 @@ app.use(
 );
 app.use("/api/v1/chamas", fineShareoutRoutes);
 app.use("/api/v1/chamas", loanRoutes);
+app.use("/api/v1/chamas", externalLoanRoutes);
 app.use("/api/v1/chamas", chairpersonLoanSettingsRoutes);
 app.use("/api/v1/chamas", workspaceModuleRoutes);
 

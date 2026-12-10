@@ -57,7 +57,7 @@ export async function getWorkspaceCapabilitiesService({ workspaceId, userId }) {
         isReadOnly: false,
       },
       navigation: {
-        visibleTabs: ['home', 'money', 'me'],
+        visibleTabs: ['home', 'money', 'business', 'me'],
       }
     };
   }

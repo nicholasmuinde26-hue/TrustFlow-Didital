@@ -27,6 +27,7 @@ import journalService from "./accounting/journal.service.js";
 import ledgerService from "./accounting/ledger.service.js";
 
 import ContributionPayment from "../../models/ContributionPayment.js";
+import ContributionObligation from "../../models/ContributionObligation.js";
 
 // ============================================================================
 // ACCOUNTING RULES
@@ -638,11 +639,44 @@ class FinancialEngine {
 
                 if (obligationId) {
 
+                    let offsetAmount = 0;
+                    if (ruleName === "CONTRIBUTION_PAYMENT" && (event.payment?.id || event.payment?._id)) {
+                        const contributionPayment = await ContributionPayment.findOne({
+                            _id: event.payment.id || event.payment._id,
+                            owner_type: "Chama",
+                            participant_type: "ChamaMembership",
+                        }, null, sessionLocal ? { session: sessionLocal } : {}).select("owner_id participant_id amount").lean();
+                        const ownerId = contributionPayment?.owner_id;
+                        const membershipId = contributionPayment?.participant_id;
+                        if (ownerId && membershipId) {
+                            const obligation = await ContributionObligation.findById(obligationId, null, sessionLocal ? { session: sessionLocal } : {}).select("expected_amount paid_amount").lean();
+                            const due = Math.max(0, Number(obligation?.expected_amount || 0) - Number(obligation?.paid_amount || 0));
+                            const surplus = Math.max(0, Number(contributionPayment.amount?.toString?.() ?? contributionPayment.amount ?? 0) - due);
+                            if (surplus > 0) {
+                                const { applyContributionSurplusOffset } = await import("../externalLoans/memberDisbursement.service.js");
+                                const offset = await applyContributionSurplusOffset({
+                                    chamaId: ownerId, membershipId, surplusAmount: surplus,
+                                    contributionPaymentId: event.payment.id || event.payment._id,
+                                    userId: event.payment.recorded_by || event.payment.created_by || null,
+                                    session: sessionLocal,
+                                });
+                                offsetAmount = Number(offset.applied || 0);
+                                if (offsetAmount > 0) {
+                                    await ContributionPayment.updateOne(
+                                        { _id: event.payment.id || event.payment._id },
+                                        { $set: { "metadata.external_loan_offset": { amount: offsetAmount, applied_at: new Date(), source: "contribution_surplus" } } },
+                                        sessionLocal ? { session: sessionLocal } : {}
+                                    );
+                                }
+                            }
+                        }
+                    }
+
                     const { contributionObligationService } = await import("../contributionPlan/index.js");
 
                     const settled = await contributionObligationService.markPaid(
                         obligationId,
-                        event.payment.amount,
+                        Math.max(0, Number(event.payment.amount || 0) - offsetAmount),
                         sessionLocal
                     );
 

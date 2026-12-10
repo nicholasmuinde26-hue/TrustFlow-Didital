@@ -14,6 +14,7 @@ import {
   UserCheck,
   History,
   Scale,
+  HandCoins,
 } from "lucide-react";
 
 /**
@@ -124,6 +125,12 @@ export function buildAdminNavigation({ category, can, isSuperAdmin, counts = {} 
           label: "Disputes",
           icon: Scale,
           keywords: "mediation cases complaints conflict resolution",
+        },
+        can("finance") && {
+          to: "/admin/external-loans",
+          label: "External Loans",
+          icon: HandCoins,
+          keywords: "chama funding credit lending portfolio disbursements catalog",
         },
         (can("finance") || can("security")) && {
           to: "/admin/compliance",
