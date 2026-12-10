@@ -13,14 +13,15 @@ import FloatingTabBar from '../../src/components/FloatingTabBar';
 const TAB_KEYS: Record<string, string> = {
   index: 'home',
   money: 'money',
+  business: 'business',
   chama: 'chama',
   chat: 'inbox',
   me: 'me',
 };
 
-const TAB_ROUTES = ['index', 'money', 'chama', 'chat', 'me'] as const;
+const TAB_ROUTES = ['index', 'money', 'business', 'chama', 'chat', 'me'] as const;
 
-const ALL_TABS = ['home', 'money', 'chama', 'inbox', 'me'];
+const ALL_TABS = ['home', 'money', 'business', 'chama', 'inbox', 'me'];
 
 export default function TabsLayout() {
   const router = useRouter();
@@ -88,6 +89,7 @@ export default function TabsLayout() {
           >
             <Tabs.Screen name="index" options={{ title: 'Home', href: isVisible('index') ? undefined : null }} />
             <Tabs.Screen name="money" options={{ title: moneyTitle, href: isVisible('money') ? undefined : null }} />
+            <Tabs.Screen name="business" options={{ title: 'Business', href: isVisible('business') ? undefined : null }} />
             <Tabs.Screen name="chama" options={{ title: hubTitle, href: isVisible('chama') ? undefined : null }} />
             <Tabs.Screen
               name="chat"
