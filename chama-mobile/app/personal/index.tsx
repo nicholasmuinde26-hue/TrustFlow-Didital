@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import ScreenHeader from '../../src/components/ScreenHeader';
+import PersonalSpaceHeader from '../../src/features/personal/components/PersonalSpaceHeader';
 import { Card, colors, Screen, useThemedStyles } from '../../src/components/ui';
 import { ThemeTokens } from '../../src/theme/tokens';
 import QuickAddSheet from '../../src/features/personal/components/QuickAddSheet';
@@ -37,7 +37,7 @@ export default function PersonalTodayScreen() {
 
   return (
     <Screen padBottom={false}>
-      <ScreenHeader
+      <PersonalSpaceHeader
         title="My Money"
         subtitle="Your private money records"
         showBack={false}

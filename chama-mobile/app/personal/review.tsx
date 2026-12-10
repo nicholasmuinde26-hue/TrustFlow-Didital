@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import ScreenHeader from '../../src/components/ScreenHeader';
+import PersonalSpaceHeader from '../../src/features/personal/components/PersonalSpaceHeader';
 import { Card, Screen, colors, useAppColors, useThemedStyles } from '../../src/components/ui';
 import { ThemeTokens } from '../../src/theme/tokens';
 import {
@@ -59,7 +59,7 @@ export default function PersonalReviewScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Review imports" subtitle="Confirm records before they count" />
+      <PersonalSpaceHeader title="Review imports" subtitle="Confirm records before they count" showBack backFallback="/personal/money" />
       <FlatList
         data={drafts}
         keyExtractor={(d) => d._id}
@@ -128,9 +128,9 @@ export default function PersonalReviewScreen() {
           </Card>
         )}
       />
-      <Pressable onPress={() => router.back()} style={styles.backLink}>
+      <Pressable onPress={() => router.replace('/personal/money' as any)} style={styles.backLink}>
         <Ionicons name="arrow-back" size={16} color={appColors.green} />
-        <Text style={styles.backText}>Back</Text>
+        <Text style={styles.backText}>Back to Money</Text>
       </Pressable>
     </Screen>
   );

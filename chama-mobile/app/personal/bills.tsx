@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import ScreenHeader from '../../src/components/ScreenHeader';
+import PersonalSpaceHeader from '../../src/features/personal/components/PersonalSpaceHeader';
 import { Card, Screen, colors, useAppColors, useThemedStyles } from '../../src/components/ui';
 import { ThemeTokens } from '../../src/theme/tokens';
 import { OBLIGATION_CATEGORIES, prettyCategory } from '../../src/features/personal/categories';
@@ -78,7 +78,7 @@ export default function PersonalBillsScreen() {
 
   return (
     <Screen padBottom={false}>
-      <ScreenHeader title="Bills" subtitle="Rent, school fees, subscriptions" showBack={false} />
+      <PersonalSpaceHeader title="Bills" subtitle="Rent, school fees, subscriptions" />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.toggleRow}>
           <Pressable onPress={() => setShowPaid(false)} style={[styles.toggleChip, !showPaid && styles.toggleActive]}>

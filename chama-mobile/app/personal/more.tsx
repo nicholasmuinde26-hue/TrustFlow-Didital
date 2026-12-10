@@ -6,14 +6,15 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import ScreenHeader from '../../src/components/ScreenHeader';
+import PersonalSpaceHeader from '../../src/features/personal/components/PersonalSpaceHeader';
 import { Card, Screen, colors, useAppColors, useThemedStyles } from '../../src/components/ui';
 import { ThemeTokens } from '../../src/theme/tokens';
 import { ENTRY_CATEGORIES, prettyCategory } from '../../src/features/personal/categories';
 import {
   useAcknowledgePersonalDebt, useCreateIouShare, useCreatePersonalBudget, useCreatePersonalDebt,
-  useDeletePersonalBudget, useDeletePersonalDebt, usePersonalBudgets,
-  usePersonalDebts, usePersonalDebtsWithMe, usePersonalSummary, useSendIouLink,
+  useDeletePersonalBudget, useDeletePersonalDebt, useDeletePersonalPayee, usePersonalBadges,
+  usePersonalBudgets, usePersonalDebts, usePersonalDebtsWithMe, usePersonalPayees,
+  usePersonalSummary, useSendIouLink,
   usePersonalTrustScore, useRevokeTrustShare, useShareTrustScore, useMyVerification,
   useGuardianLinks, useGuardianMutations,
 } from '../../src/features/personal/hooks';
@@ -33,9 +34,12 @@ export default function PersonalMoreScreen() {
   const budgetsQ = usePersonalBudgets();
   const debtsQ = usePersonalDebts();
   const debtsWithMeQ = usePersonalDebtsWithMe();
+  const payeesQ = usePersonalPayees();
+  const badgesQ = usePersonalBadges();
 
   const createBudget = useCreatePersonalBudget();
   const deleteBudget = useDeletePersonalBudget();
+  const deletePayee = useDeletePersonalPayee();
   const createDebt = useCreatePersonalDebt();
   const deleteDebt = useDeletePersonalDebt();
   const acknowledge = useAcknowledgePersonalDebt();
@@ -161,7 +165,7 @@ export default function PersonalMoreScreen() {
 
   return (
     <Screen padBottom={false}>
-      <ScreenHeader title="More" subtitle="Budgets, debts and your next step" showBack={false} />
+      <PersonalSpaceHeader title="More" subtitle="Budgets, debts and your next step" />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* Solo → group bridge */}
         <Card style={styles.bridgeCard}>
@@ -182,6 +186,36 @@ export default function PersonalMoreScreen() {
         <TrustScoreCard />
         <VerificationCard />
         <GuardianCard />
+
+        {/* Smart Savings Badges & Payees Summary */}
+        <Text style={styles.section}>Smart Savings & Payees</Text>
+        <Card style={styles.rowCard}>
+          <Ionicons name="trophy-outline" size={20} color={colors.green} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.itemTitle}>
+              {badgesQ.data?.stats?.earnedCount ?? 0} of {badgesQ.data?.stats?.totalCatalog ?? 6} Badges Earned
+            </Text>
+            <Text style={styles.itemSub}>
+              Best streak: {badgesQ.data?.stats?.longestStreak ?? 0} days · {badgesQ.data?.stats?.freezeTokens ?? 0} freeze tokens
+            </Text>
+          </View>
+          <Pressable onPress={() => router.push('/personal/insights' as any)} style={styles.miniBtn}>
+            <Text style={styles.miniBtnText}>Insights</Text>
+          </Pressable>
+        </Card>
+        {(payeesQ.data || []).map((p) => (
+          <Card key={p._id} style={styles.rowCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.itemTitle}>{p.payeeName}</Text>
+              <Text style={styles.itemSub}>
+                {p.payeeType}{p.payeePhone ? ` · ${p.payeePhone}` : ''}{p.payeeAccount ? ` · Acc ${p.payeeAccount}` : ''}
+              </Text>
+            </View>
+            <Pressable onPress={() => deletePayee.mutate(p._id)} hitSlop={6}>
+              <Ionicons name="trash-outline" size={16} color={colors.muted} />
+            </Pressable>
+          </Card>
+        ))}
 
         {/* Budgets */}
         <Text style={styles.section}>Budgets</Text>
@@ -445,7 +479,7 @@ function VerificationCard() {
       </View>
       {v.signals?.simSwapStatus === 'swapped' && (
         <Text style={styles.verSimWarn}>
-          A recent SIM change was detected on this number. Sensitive actions may ask for extra verification — if this wasn't you, secure your account.
+          A recent SIM change was detected on this number. Sensitive actions may ask for extra verification — if this wasn&apos;t you, secure your account.
         </Text>
       )}
       {v.unlocks?.length > 0 && (
